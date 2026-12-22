@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.library' version '8.2.2'
+}
+
+android {
+    namespace 'com.example.skeleton'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+tasks.register("buildDex", Exec) {
+    dependsOn "assembleRelease"
+    group = "build"
+    description = "AAR -> build/dex/classes.dex"
+
+    doFirst {
+        def dexOut = "$buildDir/dex/"
+        mkdir dexOut
+        commandLine "${android.sdkDirectory}/build-tools/36.0.0/d8",
+                "--release", "--min-api", "26",
+                "--output", dexOut,
+                "$buildDir/intermediates/aar_main_jar/release/classes.jar"
+    }
+}
+
+repositories {
+    mavenCentral()
+    google()
+    maven { url 'https://maven.aliucord.com/snapshots' }
+}
+
+dependencies {
+    // exteragram.jar положить в libs/, когда понадобятся классы приложения
+    compileOnly fileTree(dir: 'libs', include: ['*.jar'])
+    compileOnly 'com.aliucord:Aliuhook:1.1.3'
+}
