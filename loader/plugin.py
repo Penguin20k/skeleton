@@ -18,11 +18,12 @@ from ui.settings import Text
 
 __id__ = "dex_skeleton"
 __name__ = "Herogramm"
-__description__ = "Фильтр спама, переименование и очистка файлов перед отправкой."
-__author__ = "based on re:extera (@bleizixPlugins, @fossSquad, @migor1103, @xssmash)"
-__version__ = "1.3.0"
-__icon__ = "ReexteraXssmash/1"
-__min_version__ = "12.8.1"
+__description__ = "Думаю итак всё ясно."
+__author__ = "palata_bezdomnogo"
+__version__ = "1.4.0"
+__icon__ = "ikonki857/5"
+__category__ = ["appearance"]"
+__min_version__ = "13.2.2"
 
 # Настройки каркаса
 GITHUB_REPO = "Penguin20k/skeleton"
