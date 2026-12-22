@@ -3,13 +3,12 @@ package com.example.skeleton.ui;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -46,6 +45,7 @@ public class HerogrammFragment extends BaseFragment {
     private static final String[] TITLES = {
             "Herogramm", "Фильтр спама", "Отправка файлов", "Настройки", "Обновление"};
 
+
     private final int page;
     private LinearLayout list;
 
@@ -62,6 +62,13 @@ public class HerogrammFragment extends BaseFragment {
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(page == HOME ? "" : TITLES[page]);
+        // Заголовок того же цвета, что и экран, без тени
+        int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
+        actionBar.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        actionBar.setItemsColor(textColor, false);
+        actionBar.setTitleColor(textColor);
+        actionBar.setItemsBackgroundColor(Theme.getColor(Theme.key_listSelector), false);
+        actionBar.setCastShadows(false);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -85,23 +92,43 @@ public class HerogrammFragment extends BaseFragment {
             header(context, "Категории");
             row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
             row(context, "Отправка файлов", null, "msg_sendfile", true, v -> open(FILES));
-            row(context, "Настройки", null, "msg_settings", true, v -> open(SETTINGS));
-            row(context, "Обновление", null, "msg_retry", false, v -> open(UPDATES));
+            row(context, "Настройки", null, "msg_settings", false, v -> open(SETTINGS));
             header(context, "Ссылки");
             row(context, "Исходный код", "GitHub", "msg_link", true, v -> browse(REPOSITORY));
-            row(context, "Все версии", "Releases", "msg_download", false, v -> browse(REPOSITORY + "/releases"));
+            row(context, "Обновление", Main.version(), "msg_retry", false, v -> open(UPDATES));
         } else if (page == SPAM) {
-            check(context, "Скрывать одинаковые сообщения в группах", Prefs.DUPLICATES);
+            header(context, "Повторы и слова");
+            check(context, "Скрывать одинаковые сообщения", Prefs.DUPLICATES);
+            check(context, "Только длинные повторы (от 60 знаков)", Prefs.LONG_DUPLICATES);
             check(context, "Скрывать по словам", Prefs.KEYWORDS_ON);
             row(context, "Список слов", null, "msg_edit", false, v -> editKeywords(context));
+            header(context, "Что ещё скрывать");
+            check(context, "Пересланные сообщения", Prefs.FORWARDS);
+            check(context, "Сообщения со ссылками", Prefs.LINKS);
+            check(context, "Сообщения с кнопками ботов", Prefs.BUTTONS);
+            check(context, "Стикеры", Prefs.STICKERS);
+            check(context, "GIF", Prefs.GIFS);
+            header(context, "Где");
+            check(context, "Фильтровать и личные чаты", Prefs.PRIVATE);
         } else if (page == FILES) {
-            check(context, "Переименовывать перед отправкой", Prefs.RENAME);
-            check(context, "Предлагать удаление метаданных", Prefs.STRIP);
+            header(context, "Меню по зажатию кнопки отправки");
+            check(context, "Пункт «Без метаданных»", Prefs.STRIP);
+            check(context, "Пункт «Переименовать»", Prefs.RENAME);
+            header(context, "Автоматически");
+            check(context, "Очищать каждый отправляемый файл", Prefs.STRIP_ALWAYS);
         } else if (page == SETTINGS) {
+            header(context, "Вид");
+            check(context, "Строка Herogramm в настройках", Prefs.SETTINGS_ROW);
+            header(context, "Резервная копия");
             row(context, "Экспорт в файл", null, "msg_share", true,
                     v -> pick(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
-            row(context, "Импорт из файла", null, "msg_download", false,
+            row(context, "Импорт из файла", null, "msg_download", true,
                     v -> pick(Intent.ACTION_OPEN_DOCUMENT, IMPORT));
+            row(context, "Сбросить настройки", null, "msg_delete", false, v -> {
+                Prefs.reset();
+                build(context);
+                toast("Настройки сброшены");
+            });
         } else {
             row(context, "Проверить обновления", Main.version(), "msg_retry", true, v -> Main.checkUpdates());
             check(context, "Проверять при запуске", Prefs.AUTO_CHECK);
@@ -124,19 +151,16 @@ public class HerogrammFragment extends BaseFragment {
 
     /** Значок, название и версия, как на экране настроек exteraGram. */
     private void logo(Context context) {
-        TextView icon = new TextView(context);
-        icon.setText("H");
-        icon.setTextColor(Color.WHITE);
-        icon.setTextSize(52);
-        icon.setTypeface(Typeface.DEFAULT_BOLD);
-        icon.setGravity(Gravity.CENTER);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(0xFF7B5CFA);
-        background.setCornerRadius(AndroidUtilities.dp(18));
-        icon.setBackground(background);
+        ImageView icon = new ImageView(context);
+        icon.setImageBitmap(Avatar.load());
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(AndroidUtilities.dp(22));
+        icon.setBackground(shape);
+        icon.setClipToOutline(true);
 
         LinearLayout.LayoutParams square = new LinearLayout.LayoutParams(
-                AndroidUtilities.dp(72), AndroidUtilities.dp(72));
+                AndroidUtilities.dp(84), AndroidUtilities.dp(84));
         square.gravity = Gravity.CENTER_HORIZONTAL;
         square.topMargin = AndroidUtilities.dp(16);
         list.addView(icon, square);

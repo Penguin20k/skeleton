@@ -11,12 +11,22 @@ public final class Prefs {
     public static final String DUPLICATES = "filter_duplicates";
     public static final String KEYWORDS_ON = "filter_keywords_on";
     public static final String KEYWORDS = "filter_keywords";
-    public static final String RENAME = "rename_before_send";
-    public static final String STRIP = "offer_strip_metadata";
+    public static final String RENAME = "menu_rename";
+    public static final String STRIP = "menu_strip";
+    public static final String STRIP_ALWAYS = "strip_every_file";
+    public static final String FORWARDS = "filter_forwards";
+    public static final String LINKS = "filter_links";
+    public static final String BUTTONS = "filter_bot_buttons";
+    public static final String STICKERS = "filter_stickers";
+    public static final String GIFS = "filter_gifs";
+    public static final String LONG_DUPLICATES = "filter_only_long_duplicates";
+    public static final String PRIVATE = "filter_private_chats";
+    public static final String SETTINGS_ROW = "settings_row";
 
     public static final String AUTO_CHECK = "auto_check";
 
-    private static final String[] FLAGS = {DUPLICATES, KEYWORDS_ON, RENAME, STRIP, AUTO_CHECK};
+    private static final String[] FLAGS = {DUPLICATES, KEYWORDS_ON, RENAME, STRIP, AUTO_CHECK,
+            STRIP_ALWAYS, FORWARDS, LINKS, BUTTONS, STICKERS, GIFS, LONG_DUPLICATES, PRIVATE, SETTINGS_ROW};
     private static SharedPreferences prefs;
 
     private Prefs() {
@@ -28,7 +38,8 @@ public final class Prefs {
 
     public static boolean get(String key) {
         // Проверка обновлений включена по умолчанию, остальное выключено
-        boolean fallback = AUTO_CHECK.equals(key);
+        boolean fallback = AUTO_CHECK.equals(key) || RENAME.equals(key)
+                || STRIP.equals(key) || SETTINGS_ROW.equals(key);
         return prefs == null ? fallback : prefs.getBoolean(key, fallback);
     }
 
@@ -43,6 +54,11 @@ public final class Prefs {
 
     public static void setKeywords(String value) {
         prefs.edit().putString(KEYWORDS, value).apply();
+        SpamFilter.reset();
+    }
+
+    public static void reset() {
+        prefs.edit().clear().apply();
         SpamFilter.reset();
     }
 

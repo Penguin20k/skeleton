@@ -4,7 +4,6 @@ import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -64,16 +63,38 @@ final class SendHooks {
         hooks.add(XposedBridge.hookMethod(target, new XC_MethodHook() {
             @Override
             public void beforeHookedMethod(MethodHookParam param) {
+                SendMenu.Action action = SendMenu.take();
+                boolean always = Prefs.get(Prefs.STRIP_ALWAYS);
+                if (action == null && !always) return;
                 try {
-                    if (!Prefs.get(Prefs.RENAME) && !Prefs.get(Prefs.STRIP)) return;
                     // 7-й аргумент prepareSendingMedia: forceDocument
-                    if (isMedia && !Boolean.TRUE.equals(param.args[7])) return;
+                    boolean asFile = !isMedia || Boolean.TRUE.equals(param.args[7]);
+                    if (action == null && !asFile) return;
                     Object[] args = param.args.clone();
                     List<Item> items = isMedia ? fromMedia(args) : fromDocuments(args);
-                    if (items.isEmpty() || !ask(target, args, items, isMedia)) return;
+                    // Дальше решаем сами: без обработки файл не уйдёт
                     param.setResult(null);
+                    if (action == SendMenu.Action.RENAME) {
+                        if (!asFile || items.size() != 1) {
+                            throw new IOException("переименовать можно только один файл, отправляемый файлом");
+                        }
+                        ask(target, args, items, isMedia, always);
+                    } else {
+                        List<Item> clean = new ArrayList<>();
+                        for (Item item : items) {
+                            if (MetadataCleaner.supports(item.name)) {
+                                // Сжимаемое видео Telegram перекодирует сам
+                                if (asFile || item.media == null || item.media.videoEditedInfo == null) clean.add(item);
+                            } else if (asFile) {
+                                throw new IOException("не умею очищать " + item.name);
+                            }
+                        }
+                        if (items.isEmpty()) throw new IOException("не удалось прочитать файл");
+                        new Thread(() -> send(target, args, items, isMedia, null, clean)).start();
+                    }
                 } catch (Throwable t) {
-                    Main.log(name, t);
+                    param.setResult(null);
+                    fail(t);
                 }
             }
         }));
@@ -132,45 +153,35 @@ final class SendHooks {
         return last == null ? "file" : new File(last).getName();
     }
 
-    /** Показывает диалог. false: спрашивать нечего, отправка идёт как обычно. */
-    private static boolean ask(Method target, Object[] args, List<Item> items, boolean isMedia) {
-        boolean rename = Prefs.get(Prefs.RENAME) && items.size() == 1;
-        boolean strip = Prefs.get(Prefs.STRIP);
-        for (Item item : items) strip &= MetadataCleaner.supports(item.name);
-        BaseFragment fragment = LaunchActivity.getLastFragment();
-        if ((!rename && !strip) || fragment == null || fragment.getParentActivity() == null) return false;
-
-        boolean canStrip = strip;
+    private static void ask(Method target, Object[] args, List<Item> items, boolean isMedia,
+                            boolean strip) {
         AndroidUtilities.runOnUIThread(() -> {
+            BaseFragment fragment = LaunchActivity.getLastFragment();
+            if (fragment == null || fragment.getParentActivity() == null) {
+                fail(new IOException("не удалось открыть окно"));
+                return;
+            }
             Context context = fragment.getParentActivity();
             LinearLayout layout = new LinearLayout(context);
-            layout.setOrientation(LinearLayout.VERTICAL);
             layout.setPadding(AndroidUtilities.dp(24), 0, AndroidUtilities.dp(24), 0);
-
             EditText input = new EditText(context);
             input.setSingleLine(true);
             input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
             input.setText(items.get(0).name);
-            if (rename) layout.addView(input);
-
-            CheckBox box = new CheckBox(context);
-            box.setText("Удалить метаданные");
-            box.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-            if (canStrip) layout.addView(box);
+            layout.addView(input, new LinearLayout.LayoutParams(-1, -2));
 
             new AlertDialog.Builder(context)
-                    .setTitle("Отправка файлом")
+                    .setTitle("Имя файла")
                     .setView(layout)
                     .setPositiveButton("Отправить", (dialog, which) -> {
-                        String newName = rename ? safeName(input.getText().toString(), items.get(0).name) : null;
-                        boolean clean = canStrip && box.isChecked();
+                        String newName = safeName(input.getText().toString(), items.get(0).name);
+                        List<Item> clean = strip && MetadataCleaner.supports(newName) ? items : new ArrayList<>();
                         new Thread(() -> send(target, args, items, isMedia, newName, clean)).start();
                     })
                     .setNegativeButton("Отмена", (dialog, which) -> {
                     })
                     .show();
         });
-        return true;
     }
 
     private static String safeName(String typed, String original) {
@@ -182,11 +193,12 @@ final class SendHooks {
     }
 
     private static void send(Method target, Object[] args, List<Item> items, boolean isMedia,
-                             String newName, boolean clean) {
+                             String newName, List<Item> toClean) {
         try {
             ArrayList<String> paths = new ArrayList<>();
             for (Item item : items) {
                 String name = newName != null ? newName : item.name;
+                boolean clean = toClean.contains(item);
                 if (newName != null || clean) {
                     File copy = prepare(item, name, clean);
                     item.path = copy.getAbsolutePath();
@@ -198,7 +210,7 @@ final class SendHooks {
                 }
                 if (item.path != null) paths.add(item.path);
             }
-            if (!isMedia && (newName != null || clean)) {
+            if (!isMedia && (newName != null || !toClean.isEmpty())) {
                 args[1] = paths;
                 args[2] = new ArrayList<>(paths);
                 args[3] = null;

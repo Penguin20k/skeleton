@@ -20,7 +20,7 @@ __id__ = "dex_skeleton"
 __name__ = "Herogramm"
 __description__ = "Фильтр спама, переименование и очистка файлов перед отправкой."
 __author__ = "based on re:extera (@bleizixPlugins, @fossSquad, @migor1103, @xssmash)"
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __icon__ = "ReexteraXssmash/1"
 __min_version__ = "12.8.1"
 

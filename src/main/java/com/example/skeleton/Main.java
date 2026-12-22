@@ -46,6 +46,7 @@ public final class Main {
         run("settings", Main::hookSettings);
         run("spam", Main::hookSpamFilter);
         run("send", () -> SendHooks.install(HOOKS));
+        run("send menu", () -> SendMenu.install(HOOKS));
     }
 
     public static synchronized void onUnload() {
@@ -137,6 +138,7 @@ public final class Main {
     }
 
     private static void addRow(ArrayList<UItem> items) {
+        if (!Prefs.get(Prefs.SETTINGS_ROW)) return;
         String extera = LocaleController.getString(R.string.Preferences);
         int position = items.size();
         for (int i = 0; i < items.size(); i++) {
