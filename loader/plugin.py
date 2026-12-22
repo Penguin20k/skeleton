@@ -14,13 +14,13 @@ from java.nio import ByteBuffer
 from org.telegram.messenger import AndroidUtilities, ApplicationLoader, LocaleController
 from ui.alert import AlertDialogBuilder
 from ui.bulletin import BulletinHelper
-from ui.settings import Divider, Switch, Text
+from ui.settings import Text
 
 __id__ = "dex_skeleton"
 __name__ = "Herogramm"
 __description__ = "Фильтр спама, переименование и очистка файлов перед отправкой."
 __author__ = "based on re:extera (@bleizixPlugins, @fossSquad, @migor1103, @xssmash)"
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __icon__ = "ReexteraXssmash/1"
 __min_version__ = "12.8.1"
 
@@ -191,8 +191,17 @@ class Plugin(BasePlugin):
             # Обновление должно работать, даже если DEX сломан
             log(f"[{__id__}] dex load failed: {e}")
             notify(f"DEX: {e}")
-        if self.get_setting("auto_check", True):
+        if self.auto_check_enabled():
             self.updater.check(manual=False)
+
+    def auto_check_enabled(self):
+        if self.dex_main is None:
+            return True
+        try:
+            return bool(self.dex_main.getMethod("isAutoCheck").invoke(None))
+        except Exception as e:
+            log(f"[{__id__}] auto check flag: {e}")
+            return True
 
     def load_dex(self):
         if not DEX_BASE64:
@@ -201,6 +210,8 @@ class Plugin(BasePlugin):
         loader = InMemoryDexClassLoader(buffer, ApplicationLoader.applicationContext.getClassLoader())
         self.dex_main = loader.loadClass(MAIN_CLASS)
         self.dex_main.getMethod("initAndStart").invoke(None)
+        set_host = next(m for m in self.dex_main.getMethods() if m.getName() == "setHost")
+        set_host.invoke(None, UIRunnable(self.check_now), __version__)
 
     def on_plugin_unload(self):
         if self.dex_main is None:
@@ -212,15 +223,13 @@ class Plugin(BasePlugin):
         self.dex_main = None
 
     def create_settings(self):
-        return [
-            Text(text=f"{__name__} {__version__}"),
-            Divider(),
-            Text(text="Настройки Herogramm", icon="msg_settings",
-                 on_click=lambda v: self.open_settings()),
-            Text(text=tr("check"), icon="msg_retry",
-                 on_click=lambda v: self.check_now()),
-            Switch(key="auto_check", text=tr("auto"), default=True),
-        ]
+        items = [Text(text="Открыть меню Herogramm", icon="msg_settings",
+                      on_click=lambda v: self.open_settings())]
+        if self.dex_main is None:
+            # Если DEX не загрузился, меню нет, а обновиться всё равно нужно
+            items.append(Text(text=tr("check"), icon="msg_retry",
+                              on_click=lambda v: self.check_now()))
+        return items
 
     def open_settings(self):
         if self.dex_main is None:

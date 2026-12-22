@@ -14,7 +14,9 @@ public final class Prefs {
     public static final String RENAME = "rename_before_send";
     public static final String STRIP = "offer_strip_metadata";
 
-    private static final String[] FLAGS = {DUPLICATES, KEYWORDS_ON, RENAME, STRIP};
+    public static final String AUTO_CHECK = "auto_check";
+
+    private static final String[] FLAGS = {DUPLICATES, KEYWORDS_ON, RENAME, STRIP, AUTO_CHECK};
     private static SharedPreferences prefs;
 
     private Prefs() {
@@ -25,7 +27,9 @@ public final class Prefs {
     }
 
     public static boolean get(String key) {
-        return prefs != null && prefs.getBoolean(key, false);
+        // Проверка обновлений включена по умолчанию, остальное выключено
+        boolean fallback = AUTO_CHECK.equals(key);
+        return prefs == null ? fallback : prefs.getBoolean(key, fallback);
     }
 
     public static void set(String key, boolean value) {

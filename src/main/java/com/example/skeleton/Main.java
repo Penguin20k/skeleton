@@ -31,6 +31,8 @@ public final class Main {
     private static final int SETTINGS_ROW_ID = 0x4865726F;
     private static final List<XC_MethodHook.Unhook> HOOKS = new ArrayList<>();
     private static boolean started;
+    private static Runnable updateCheck;
+    private static String version = "";
 
     private Main() {
     }
@@ -55,7 +57,26 @@ public final class Main {
             }
         }
         HOOKS.clear();
+        updateCheck = null;
         started = false;
+    }
+
+    /** Плагин передаёт свою версию и проверку обновлений (она написана на Python). */
+    public static void setHost(Runnable check, String pluginVersion) {
+        updateCheck = check;
+        version = pluginVersion;
+    }
+
+    public static String version() {
+        return version;
+    }
+
+    public static void checkUpdates() {
+        if (updateCheck != null) updateCheck.run();
+    }
+
+    public static boolean isAutoCheck() {
+        return Prefs.get(Prefs.AUTO_CHECK);
     }
 
     public static void showSettings() {

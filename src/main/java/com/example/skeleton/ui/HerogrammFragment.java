@@ -3,10 +3,16 @@ package com.example.skeleton.ui;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.example.skeleton.Main;
@@ -20,7 +26,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.TextCheckCell;
-import org.telegram.ui.Cells.TextSettingsCell;
+import org.telegram.ui.Cells.TextCell;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -30,12 +36,32 @@ import java.nio.charset.StandardCharsets;
 public class HerogrammFragment extends BaseFragment {
     private static final int EXPORT = 7101;
     private static final int IMPORT = 7102;
+    private static final String REPOSITORY = "https://github.com/Penguin20k/skeleton";
+
+    private static final int HOME = 0;
+    private static final int SPAM = 1;
+    private static final int FILES = 2;
+    private static final int SETTINGS = 3;
+    private static final int UPDATES = 4;
+    private static final String[] TITLES = {
+            "Herogramm", "Фильтр спама", "Отправка файлов", "Настройки", "Обновление"};
+
+    private final int page;
     private LinearLayout list;
+
+    public HerogrammFragment() {
+        this(HOME);
+    }
+
+    private HerogrammFragment(int page) {
+        super();
+        this.page = page;
+    }
 
     @Override
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setTitle("Herogramm");
+        actionBar.setTitle(page == HOME ? "" : TITLES[page]);
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -43,7 +69,7 @@ public class HerogrammFragment extends BaseFragment {
             }
         });
         ScrollView scroll = new ScrollView(context);
-        scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(list);
@@ -54,26 +80,89 @@ public class HerogrammFragment extends BaseFragment {
 
     private void build(Context context) {
         list.removeAllViews();
-        header(context, "Фильтр спама");
-        check(context, "Скрывать одинаковые сообщения в группах", Prefs.DUPLICATES);
-        check(context, "Скрывать по словам", Prefs.KEYWORDS_ON);
-        button(context, "Список слов", v -> editKeywords(context));
-        header(context, "Отправка файлом");
-        check(context, "Переименовывать перед отправкой", Prefs.RENAME);
-        check(context, "Предлагать удаление метаданных", Prefs.STRIP);
-        header(context, "Настройки Herogramm");
-        button(context, "Экспорт в файл", v -> pick(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
-        button(context, "Импорт из файла", v -> pick(Intent.ACTION_OPEN_DOCUMENT, IMPORT));
+        if (page == HOME) {
+            logo(context);
+            header(context, "Категории");
+            row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
+            row(context, "Отправка файлов", null, "msg_sendfile", true, v -> open(FILES));
+            row(context, "Настройки", null, "msg_settings", true, v -> open(SETTINGS));
+            row(context, "Обновление", null, "msg_retry", false, v -> open(UPDATES));
+            header(context, "Ссылки");
+            row(context, "Исходный код", "GitHub", "msg_link", true, v -> browse(REPOSITORY));
+            row(context, "Все версии", "Releases", "msg_download", false, v -> browse(REPOSITORY + "/releases"));
+        } else if (page == SPAM) {
+            check(context, "Скрывать одинаковые сообщения в группах", Prefs.DUPLICATES);
+            check(context, "Скрывать по словам", Prefs.KEYWORDS_ON);
+            row(context, "Список слов", null, "msg_edit", false, v -> editKeywords(context));
+        } else if (page == FILES) {
+            check(context, "Переименовывать перед отправкой", Prefs.RENAME);
+            check(context, "Предлагать удаление метаданных", Prefs.STRIP);
+        } else if (page == SETTINGS) {
+            row(context, "Экспорт в файл", null, "msg_share", true,
+                    v -> pick(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
+            row(context, "Импорт из файла", null, "msg_download", false,
+                    v -> pick(Intent.ACTION_OPEN_DOCUMENT, IMPORT));
+        } else {
+            row(context, "Проверить обновления", Main.version(), "msg_retry", true, v -> Main.checkUpdates());
+            check(context, "Проверять при запуске", Prefs.AUTO_CHECK);
+        }
+    }
+
+    private void open(int target) {
+        presentFragment(new HerogrammFragment(target));
+    }
+
+    private void browse(String url) {
+        Activity activity = getParentActivity();
+        if (activity == null) return;
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            toast("Не удалось открыть ссылку");
+        }
+    }
+
+    /** Значок, название и версия, как на экране настроек exteraGram. */
+    private void logo(Context context) {
+        TextView icon = new TextView(context);
+        icon.setText("H");
+        icon.setTextColor(Color.WHITE);
+        icon.setTextSize(52);
+        icon.setTypeface(Typeface.DEFAULT_BOLD);
+        icon.setGravity(Gravity.CENTER);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xFF7B5CFA);
+        background.setCornerRadius(AndroidUtilities.dp(18));
+        icon.setBackground(background);
+
+        LinearLayout.LayoutParams square = new LinearLayout.LayoutParams(
+                AndroidUtilities.dp(72), AndroidUtilities.dp(72));
+        square.gravity = Gravity.CENTER_HORIZONTAL;
+        square.topMargin = AndroidUtilities.dp(16);
+        list.addView(icon, square);
+
+        centered(context, "Herogramm", 20, Theme.key_windowBackgroundWhiteBlackText, 16);
+        centered(context, Main.version(), 15, Theme.key_windowBackgroundWhiteBlackText, 4);
+    }
+
+    private void centered(Context context, String text, int size, int color, int top) {
+        TextView view = new TextView(context);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(Theme.getColor(color));
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(0, AndroidUtilities.dp(top), 0, 0);
+        list.addView(view, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void add(View view) {
-        view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         list.addView(view, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void header(Context context, String text) {
         HeaderCell cell = new HeaderCell(context);
         cell.setText(text);
+        cell.setPadding(0, AndroidUtilities.dp(16), 0, 0);
         add(cell);
     }
 
@@ -87,9 +176,18 @@ public class HerogrammFragment extends BaseFragment {
         add(cell);
     }
 
-    private void button(Context context, String text, View.OnClickListener listener) {
-        TextSettingsCell cell = new TextSettingsCell(context);
-        cell.setText(text, true);
+    private void row(Context context, String text, String value, String iconName, boolean divider,
+                     View.OnClickListener listener) {
+        // Значок ищется по имени при запуске: в новых версиях номера ресурсов другие
+        int icon = context.getResources().getIdentifier(iconName, "drawable", context.getPackageName());
+        if (icon == 0) icon = R.drawable.msg_settings;
+        TextCell cell = new TextCell(context);
+        if (value == null) {
+            cell.setTextAndIcon(text, icon, divider);
+        } else {
+            cell.setTextAndValueAndIcon(text, value, icon, divider);
+        }
+        cell.setBackground(Theme.getSelectorDrawable(false));
         cell.setOnClickListener(listener);
         add(cell);
     }
