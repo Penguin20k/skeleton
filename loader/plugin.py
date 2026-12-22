@@ -17,10 +17,10 @@ from ui.bulletin import BulletinHelper
 from ui.settings import Divider, Switch, Text
 
 __id__ = "dex_skeleton"
-__name__ = "DEX Skeleton"
-__description__ = "Каркас DEX-плагина с обновлением из GitHub Releases."
+__name__ = "Herogramm"
+__description__ = "Фильтр спама, переименование и очистка файлов перед отправкой."
 __author__ = "based on re:extera (@bleizixPlugins, @fossSquad, @migor1103, @xssmash)"
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __icon__ = "ReexteraXssmash/1"
 __min_version__ = "12.8.1"
 
@@ -215,10 +215,22 @@ class Plugin(BasePlugin):
         return [
             Text(text=f"{__name__} {__version__}"),
             Divider(),
+            Text(text="Настройки Herogramm", icon="msg_settings",
+                 on_click=lambda v: self.open_settings()),
             Text(text=tr("check"), icon="msg_retry",
                  on_click=lambda v: self.check_now()),
             Switch(key="auto_check", text=tr("auto"), default=True),
         ]
+
+    def open_settings(self):
+        if self.dex_main is None:
+            notify("DEX не загружен")
+            return
+        try:
+            self.dex_main.getMethod("showSettings").invoke(None)
+        except Exception as e:
+            log(f"[{__id__}] settings failed: {e}")
+            notify(str(e))
 
     def check_now(self):
         notify(tr("checking"))

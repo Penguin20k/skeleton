@@ -24,6 +24,12 @@ jobs:
         distribution: 'temurin'
         cache: gradle
 
+    - name: Download exteragram.jar
+      run: |
+        mkdir -p libs
+        curl -fL -o libs/exteragram.jar https://raw.githubusercontent.com/Penguin20k/re-extera-fork/f6e45fd85d03adfa3a388762e262f65fb25cd102/libs/exteragram.jar
+        echo "6243c84029bdd86cb4036765f571b0113b11e12dfde77d1f8400387e4c404439  libs/exteragram.jar" | sha256sum -c
+
     - run: chmod +x ./gradlew && ./gradlew buildDex
 
     - run: python3 loader/build.py

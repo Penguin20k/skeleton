@@ -1,0 +1,67 @@
+package com.example.skeleton;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Настройки Herogramm, их экспорт и импорт. */
+public final class Prefs {
+    public static final String DUPLICATES = "filter_duplicates";
+    public static final String KEYWORDS_ON = "filter_keywords_on";
+    public static final String KEYWORDS = "filter_keywords";
+    public static final String RENAME = "rename_before_send";
+    public static final String STRIP = "offer_strip_metadata";
+
+    private static final String[] FLAGS = {DUPLICATES, KEYWORDS_ON, RENAME, STRIP};
+    private static SharedPreferences prefs;
+
+    private Prefs() {
+    }
+
+    static void init(Context context) {
+        prefs = context.getSharedPreferences("herogramm", Context.MODE_PRIVATE);
+    }
+
+    public static boolean get(String key) {
+        return prefs != null && prefs.getBoolean(key, false);
+    }
+
+    public static void set(String key, boolean value) {
+        prefs.edit().putBoolean(key, value).apply();
+        SpamFilter.reset();
+    }
+
+    public static String keywords() {
+        return prefs == null ? "" : prefs.getString(KEYWORDS, "");
+    }
+
+    public static void setKeywords(String value) {
+        prefs.edit().putString(KEYWORDS, value).apply();
+        SpamFilter.reset();
+    }
+
+    public static String export() throws JSONException {
+        JSONObject json = new JSONObject();
+        json.put("app", "herogramm");
+        for (String key : FLAGS) json.put(key, get(key));
+        json.put(KEYWORDS, keywords());
+        return json.toString(2);
+    }
+
+    /** Берёт только известные ключи. Чужой файл отклоняется целиком. */
+    public static void importFrom(String text) throws JSONException {
+        JSONObject json = new JSONObject(text);
+        if (!"herogramm".equals(json.optString("app"))) {
+            throw new JSONException("это не файл настроек Herogramm");
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : FLAGS) {
+            if (json.has(key)) editor.putBoolean(key, json.getBoolean(key));
+        }
+        if (json.has(KEYWORDS)) editor.putString(KEYWORDS, json.getString(KEYWORDS));
+        editor.apply();
+        SpamFilter.reset();
+    }
+}
