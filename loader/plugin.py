@@ -25,7 +25,7 @@ __icon__ = "ReexteraXssmash/1"
 __min_version__ = "12.8.1"
 
 # Настройки каркаса
-GITHUB_REPO = "Penguin20k/dex-skeleton"
+GITHUB_REPO = "Penguin20k/skeleton"
 ASSET_NAME = "skeleton.plugin"
 MAIN_CLASS = "com.example.skeleton.Main"
 
