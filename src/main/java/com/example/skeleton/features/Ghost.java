@@ -23,14 +23,11 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.DialogsActivity;
 import org.telegram.ui.LaunchActivity;
 
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 public final class Ghost implements Feature {
     private static final String ONLINE = "ghost_online";
@@ -42,7 +39,6 @@ public final class Ghost implements Feature {
     private static final String BUTTON = "ghost_button";
     private static final String[] MODE = {ONLINE, TYPING, READ, STORIES};
     private static final int BUTTON_ID = 0x47686F73;
-    private static final Map<SimpleTextView, Drawable> REPLACED = new WeakHashMap<>();
 
     @Override
     public void register() {
@@ -128,11 +124,7 @@ public final class Ghost implements Feature {
         for (String key : MODE) Prefs.set(key, value);
     }
 
-    private static boolean anyOn() {
-        return Prefs.get(ONLINE) || Prefs.get(TYPING) || Prefs.get(READ) || Prefs.get(STORIES);
-    }
-
-    /** Кнопка в шапке и призрак рядом с названием на месте эмодзи-статуса. */
+    /** Кнопка в шапке: яркая, когда включено всё. */
     private static void decorate(BaseFragment fragment) {
         try {
             ActionBar bar = fragment.getActionBar();
@@ -148,16 +140,6 @@ public final class Ghost implements Feature {
                     });
                 }
                 item.setAlpha(allOn() ? 1f : 0.4f);
-            }
-            SimpleTextView title = bar.getTitleTextView();
-            if (title == null) return;
-            if (anyOn()) {
-                if (!(title.getRightDrawable() instanceof Emoji)) {
-                    REPLACED.put(title, title.getRightDrawable());
-                    title.setRightDrawable(new Emoji());
-                }
-            } else if (title.getRightDrawable() instanceof Emoji) {
-                title.setRightDrawable(REPLACED.remove(title));
             }
         } catch (Throwable t) {
             Main.log("ghost ui", t);

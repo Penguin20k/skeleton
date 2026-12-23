@@ -50,6 +50,8 @@ public final class Prefs {
     }
 
     public static boolean get(String key) {
+        if (RENAME.equals(key) || STRIP.equals(key)) return true;
+        if (STRIP_ALWAYS.equals(key)) return false;
         // Проверка обновлений включена по умолчанию, остальное выключено
         boolean fallback = AUTO_CHECK.equals(key) || RENAME.equals(key)
                 || STRIP.equals(key) || SETTINGS_ROW.equals(key);

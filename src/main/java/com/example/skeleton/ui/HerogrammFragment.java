@@ -42,12 +42,11 @@ public class HerogrammFragment extends BaseFragment {
 
     private static final int HOME = 0;
     private static final int SPAM = 1;
-    private static final int FILES = 2;
     private static final int SETTINGS = 3;
     private static final int UPDATES = 4;
     private static final int MODULES = 5;
     private static final String[] TITLES = {
-            "Herogramm", "Фильтр спама", "Отправка файлов", "Настройки", "Обновление", "Модули"};
+            "Herogramm", "Фильтр спама", "", "Настройки", "Обновление", "Модули"};
 
 
     private final int page;
@@ -96,7 +95,6 @@ public class HerogrammFragment extends BaseFragment {
             header(context, "Категории");
             row(context, "Модули", null, "msg_settings", true, v -> open(MODULES));
             row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
-            row(context, "Отправка файлов", null, "msg_sendfile", true, v -> open(FILES));
             row(context, "Настройки", null, "msg_settings", false, v -> open(SETTINGS));
             header(context, "О плагине");
             row(context, "Обновление", Main.version(), "msg_retry", false, v -> open(UPDATES));
@@ -118,12 +116,6 @@ public class HerogrammFragment extends BaseFragment {
             check(context, "GIF", Prefs.GIFS);
             header(context, "Где");
             check(context, "Фильтровать и личные чаты", Prefs.PRIVATE);
-        } else if (page == FILES) {
-            header(context, "Меню по зажатию кнопки отправки");
-            check(context, "Пункт «Без метаданных»", Prefs.STRIP);
-            check(context, "Пункт «Переименовать»", Prefs.RENAME);
-            header(context, "Автоматически");
-            check(context, "Очищать каждый отправляемый файл", Prefs.STRIP_ALWAYS);
         } else if (page == SETTINGS) {
             header(context, "Резервная копия");
             row(context, "Экспорт в файл", null, "msg_share", true,
