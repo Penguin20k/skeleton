@@ -6,8 +6,6 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.text.SpannableStringBuilder;
 import android.util.SparseArray;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
 import com.example.skeleton.Feature;
 import com.example.skeleton.Main;
@@ -26,19 +24,15 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_update;
-import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -266,7 +260,7 @@ public final class Keeper implements Feature {
             if ((Integer) p.args[0] != HISTORY) return;
             ChatActivity chat = (ChatActivity) p.thisObject;
             MessageObject message = (MessageObject) selected.get(chat);
-            if (message != null) show(chat.getParentActivity(), message);
+            if (message != null) show(chat, message);
         });
     }
 
@@ -331,36 +325,31 @@ public final class Keeper implements Feature {
         }
     }
 
-    private List<String> history(MessageObject message) {
-        List<String> result = new ArrayList<>();
-        SimpleDateFormat time = new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault());
+    private List<HistoryScreen.Version> history(MessageObject message) {
+        List<HistoryScreen.Version> result = new ArrayList<>();
+        // Время версии: когда она появилась, то есть отправка или предыдущая правка
+        long since = message.messageOwner.date * 1000L;
         try (Cursor cursor = db.getReadableDatabase().rawQuery(
                 "SELECT text, time FROM edits WHERE id = ? ORDER BY time", new String[]{key(message)})) {
             while (cursor.moveToNext()) {
-                result.add("До правки " + time.format(new Date(cursor.getLong(1))) + ":\n"
-                        + cursor.getString(0));
+                result.add(new HistoryScreen.Version(cursor.getString(0), since));
+                since = cursor.getLong(1);
             }
         }
         return result;
     }
 
-    private void show(Context context, MessageObject message) {
-        if (context == null) return;
-        TextView view = new TextView(context);
-        List<String> versions = history(message);
-        view.setText((versions.isEmpty()
-                ? "Прежние версии не сохранены: правка была до установки или не перехвачена."
-                : android.text.TextUtils.join("\n\n", versions))
-                + "\n\nСейчас:\n" + message.messageOwner.message);
-        view.setTextIsSelectable(true);
-        view.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        int pad = AndroidUtilities.dp(24);
-        view.setPadding(pad, 0, pad, pad / 2);
-        ScrollView scroll = new ScrollView(context);
-        scroll.addView(view);
-        new AlertDialog.Builder(context).setTitle("Версии правок").setView(scroll)
-                .setPositiveButton("Закрыть", (dialog, which) -> {
-                }).show();
+    private void show(ChatActivity chat, MessageObject message) {
+        List<HistoryScreen.Version> versions = history(message);
+        int edit = message.messageOwner.edit_date;
+        String now = message.messageOwner.message == null ? "" : message.messageOwner.message;
+        versions.add(new HistoryScreen.Version(now,
+                (edit > 0 ? edit : message.messageOwner.date) * 1000L));
+        MessagesController controller = MessagesController.getInstance(message.currentAccount);
+        long from = message.getFromChatId();
+        chat.presentFragment(new HistoryScreen(versions, message.isOutOwner(),
+                from > 0 ? controller.getUser(from) : null,
+                from < 0 ? controller.getChat(-from) : null));
     }
 
     @Override

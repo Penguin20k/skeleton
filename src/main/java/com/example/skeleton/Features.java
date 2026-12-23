@@ -41,9 +41,7 @@ public final class Features {
         LOADED.clear();
     }
 
-    public static void settings(Feature.Ui ui, boolean experimental) {
-        for (Feature feature : LOADED) {
-            if (feature.experimental() == experimental) feature.settings(ui);
-        }
+    public static void settings(Feature.Ui ui) {
+        for (Feature feature : LOADED) feature.settings(ui);
     }
 }
