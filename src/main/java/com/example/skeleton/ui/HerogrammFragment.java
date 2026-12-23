@@ -45,8 +45,9 @@ public class HerogrammFragment extends BaseFragment {
     private static final int SETTINGS = 3;
     private static final int UPDATES = 4;
     private static final int MODULES = 5;
+    private static final int EXPERIMENTAL = 6;
     private static final String[] TITLES = {
-            "Herogramm", "Фильтр спама", "", "Настройки", "Обновление", "Модули"};
+            "Herogramm", "Фильтр спама", "", "Настройки", "Обновление", "Модули", "Экспериментальные"};
 
 
     private final int page;
@@ -94,12 +95,15 @@ public class HerogrammFragment extends BaseFragment {
             logo(context);
             header(context, "Категории");
             row(context, "Модули", null, "msg_settings", true, v -> open(MODULES));
+            row(context, "Экспериментальные", null, "msg_fave", true, v -> open(EXPERIMENTAL));
             row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
             row(context, "Настройки", null, "msg_settings", false, v -> open(SETTINGS));
             header(context, "О плагине");
             row(context, "Обновление", Main.version(), "msg_retry", false, v -> open(UPDATES));
         } else if (page == MODULES) {
-            Features.settings(ui(context));
+            Features.settings(ui(context), false);
+        } else if (page == EXPERIMENTAL) {
+            Features.settings(ui(context), true);
         } else if (page == SPAM) {
             header(context, "Повторы и слова");
             check(context, "Скрывать одинаковые сообщения", Prefs.DUPLICATES);

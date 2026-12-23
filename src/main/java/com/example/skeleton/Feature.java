@@ -13,6 +13,11 @@ public interface Feature {
 
     void install(List<XC_MethodHook.Unhook> hooks) throws Exception;
 
+    /** true: настройки показываются на вкладке «Экспериментальные». */
+    default boolean experimental() {
+        return false;
+    }
+
     default void settings(Ui ui) {
     }
 

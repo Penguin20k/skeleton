@@ -210,6 +210,22 @@ public final class Keeper implements Feature {
             }
         });
 
+        // Пока чат открыт, старый объект сообщения ещё хранит прежний текст
+        hook(hooks, ChatActivity.class, "replaceMessageObjects", false, p -> {
+            if (!Prefs.get(EDITS)) return;
+            ChatActivity chat = (ChatActivity) p.thisObject;
+            SparseArray<?> shown = ((SparseArray<?>[]) dictionary.get(chat))[(Integer) p.args[1]];
+            for (Object item : (List<?>) p.args[0]) {
+                MessageObject now = (MessageObject) item;
+                MessageObject old = (MessageObject) shown.get(now.getId());
+                if (old == null || old == now || old.messageOwner == null || now.messageOwner == null
+                        || temporary(old.messageOwner)) continue;
+                String was = old.messageOwner.message == null ? "" : old.messageOwner.message;
+                String text = now.messageOwner.message == null ? "" : now.messageOwner.message;
+                if (!was.equals(text)) remember(key(old), was);
+            }
+        });
+
         hook(hooks, ChatMessageCell.class, "measureTime", true, p -> {
             if (!isDeleted((MessageObject) p.args[0])) return;
             SpannableStringBuilder text = (SpannableStringBuilder) time.get(p.thisObject);
@@ -231,7 +247,9 @@ public final class Keeper implements Feature {
 
         hook(hooks, ChatActivity.class, "fillMessageMenu", true, p -> {
             MessageObject message = (MessageObject) p.args[0];
-            if (message == null || history(message).isEmpty()) return;
+            if (message == null || message.messageOwner == null) return;
+            boolean edited = message.messageOwner.edit_date > 0 && !message.messageOwner.edit_hide;
+            if (!edited && history(message).isEmpty()) return;
             @SuppressWarnings("unchecked")
             ArrayList<Integer> icons = (ArrayList<Integer>) p.args[1];
             @SuppressWarnings("unchecked")
@@ -241,7 +259,7 @@ public final class Keeper implements Feature {
             Context context = ApplicationLoader.applicationContext;
             icons.add(0, context.getResources()
                     .getIdentifier("msg_recent", "drawable", context.getPackageName()));
-            items.add(0, "История");
+            items.add(0, "Версии правок");
             options.add(0, HISTORY);
         });
         hook(hooks, ChatActivity.class, "processSelectedOption", false, p -> {
@@ -284,11 +302,15 @@ public final class Keeper implements Feature {
         Runnable task = () -> read(storage, "uid = " + dialog + " AND mid = " + id, (uid, old) -> {
             String was = old.message == null ? "" : old.message;
             if (temporary(old) || was.equals(text)) return;
-            db.getWritableDatabase().execSQL("INSERT OR IGNORE INTO edits VALUES(?,?,?)",
-                    new Object[]{account + ":" + uid + ":" + id, was, System.currentTimeMillis()});
+            remember(account + ":" + uid + ":" + id, was);
         });
         if (Thread.currentThread() == storage.getStorageQueue()) task.run();
         else storage.getStorageQueue().postRunnable(task);
+    }
+
+    private void remember(String key, String was) {
+        db.getWritableDatabase().execSQL("INSERT OR IGNORE INTO edits VALUES(?,?,?)",
+                new Object[]{key, was, System.currentTimeMillis()});
     }
 
     private static boolean temporary(TLRPC.Message m) {
@@ -325,7 +347,10 @@ public final class Keeper implements Feature {
     private void show(Context context, MessageObject message) {
         if (context == null) return;
         TextView view = new TextView(context);
-        view.setText(android.text.TextUtils.join("\n\n", history(message))
+        List<String> versions = history(message);
+        view.setText((versions.isEmpty()
+                ? "Прежние версии не сохранены: правка была до установки или не перехвачена."
+                : android.text.TextUtils.join("\n\n", versions))
                 + "\n\nСейчас:\n" + message.messageOwner.message);
         view.setTextIsSelectable(true);
         view.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
@@ -333,7 +358,7 @@ public final class Keeper implements Feature {
         view.setPadding(pad, 0, pad, pad / 2);
         ScrollView scroll = new ScrollView(context);
         scroll.addView(view);
-        new AlertDialog.Builder(context).setTitle("История").setView(scroll)
+        new AlertDialog.Builder(context).setTitle("Версии правок").setView(scroll)
                 .setPositiveButton("Закрыть", (dialog, which) -> {
                 }).show();
     }
