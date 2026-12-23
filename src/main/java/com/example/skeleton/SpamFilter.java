@@ -3,18 +3,20 @@ package com.example.skeleton;
 import org.telegram.messenger.MessageObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /** Скрывает спам только на этом устройстве. На сервере ничего не удаляется. */
 public final class SpamFilter {
     private static final int MIN_DUPLICATE_LENGTH = 15;
     private static final int LIMIT = 3000;
 
-    // "чат|текст" -> id сообщения, которое остаётся видимым
-    private static final Map<String, Integer> SEEN = new LinkedHashMap<String, Integer>() {
+    // "чат|текст" -> id первых сообщений, которые остаются видимыми
+    private static final Map<String, Set<Integer>> SEEN = new LinkedHashMap<String, Set<Integer>>() {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Integer> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<String, Set<Integer>> eldest) {
             return size() > LIMIT;
         }
     };
@@ -67,11 +69,11 @@ public final class SpamFilter {
         int minimum = Prefs.get(Prefs.LONG_DUPLICATES) ? 60 : MIN_DUPLICATE_LENGTH;
         if (!duplicates || text.length() < minimum) return false;
         String key = dialog + "|" + text;
-        Integer first = SEEN.get(key);
-        if (first == null) {
-            SEEN.put(key, message.getId());
-            return false;
-        }
-        return first != message.getId();
+        Set<Integer> visible = SEEN.get(key);
+        if (visible == null) SEEN.put(key, visible = new HashSet<>());
+        if (visible.contains(message.getId())) return false;
+        if (visible.size() >= Math.max(1, Prefs.number(Prefs.REPEAT_AFTER))) return true;
+        visible.add(message.getId());
+        return false;
     }
 }

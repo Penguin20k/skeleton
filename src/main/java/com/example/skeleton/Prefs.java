@@ -36,6 +36,12 @@ public final class Prefs {
     private static final Map<String, Integer> NUMBERS = new LinkedHashMap<>();
     private static SharedPreferences prefs;
 
+    public static final String REPEAT_AFTER = "filter_repeat_after";
+
+    static {
+        NUMBERS.put(REPEAT_AFTER, 1);
+    }
+
     private Prefs() {
     }
 
@@ -72,6 +78,7 @@ public final class Prefs {
 
     public static void setNumber(String key, int value) {
         prefs.edit().putInt(key, value).apply();
+        SpamFilter.reset();
     }
 
     public static String keywords() {

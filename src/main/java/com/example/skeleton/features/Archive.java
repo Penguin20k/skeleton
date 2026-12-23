@@ -1,6 +1,8 @@
 package com.example.skeleton.features;
 
 import android.text.TextUtils;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import com.example.skeleton.Feature;
 import com.example.skeleton.Main;
@@ -19,20 +21,23 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.Theme;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Сохраняет прежний текст сообщений, которые удалены или изменены по обновлению с сервера. */
+/** Сохраняет прежний текст сообщений, которые удалены или изменены в локальной базе. */
 public final class Archive implements Feature {
     private static final String DELETED = "keep_deleted";
     private static final String EDITS = "keep_edits";
@@ -59,63 +64,54 @@ public final class Archive implements Feature {
     public void install(List<XC_MethodHook.Unhook> hooks) throws Exception {
         Field account = BaseController.class.getDeclaredField("currentAccount");
         account.setAccessible(true);
-        int found = 0;
-        for (Method method : MessagesController.class.getDeclaredMethods()) {
-            if (!method.getName().equals("processUpdateArray")) continue;
-            hooks.add(XposedBridge.hookMethod(method, new XC_MethodHook() {
-                @Override
-                public void beforeHookedMethod(MethodHookParam param) {
-                    try {
-                        if (Prefs.get(DELETED) || Prefs.get(EDITS)) {
-                            inspect(account.getInt(param.thisObject), (List<?>) param.args[0]);
-                        }
-                    } catch (Throwable t) {
-                        Main.log("archive", t);
+        // Любое удаление сообщений в локальной базе проходит здесь
+        Method delete = MessagesStorage.class.getDeclaredMethod("markMessagesAsDeleted",
+                long.class, ArrayList.class, boolean.class, boolean.class, int.class, int.class);
+        hooks.add(XposedBridge.hookMethod(delete, new XC_MethodHook() {
+            @Override
+            public void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    // mode != 0: отложенные и быстрые ответы
+                    if (Prefs.get(DELETED) && (Integer) param.args[4] == 0) {
+                        deleted(account.getInt(param.thisObject), (Long) param.args[0],
+                                (List<?>) param.args[1]);
                     }
+                } catch (Throwable t) {
+                    Main.log("archive delete", t);
                 }
-            }));
-            found++;
-        }
-        if (found == 0) throw new IllegalStateException("processUpdateArray не найден");
-    }
-
-    // Чтение ставится в очередь базы раньше, чем клиент поставит туда удаление или правку
-    private void inspect(int account, List<?> updates) {
-        for (Object update : updates) {
-            if (update instanceof TL_update.TL_updateDeleteMessages && Prefs.get(DELETED)) {
-                deleted(account, 0, ((TL_update.TL_updateDeleteMessages) update).messages);
-            } else if (update instanceof TL_update.TL_updateDeleteChannelMessages && Prefs.get(DELETED)) {
-                TL_update.TL_updateDeleteChannelMessages delete =
-                        (TL_update.TL_updateDeleteChannelMessages) update;
-                deleted(account, delete.channel_id, delete.messages);
-            } else if (update instanceof TL_update.TL_updateEditMessage && Prefs.get(EDITS)) {
-                edited(account, ((TL_update.TL_updateEditMessage) update).message);
-            } else if (update instanceof TL_update.TL_updateEditChannelMessage && Prefs.get(EDITS)) {
-                edited(account, ((TL_update.TL_updateEditChannelMessage) update).message);
             }
-        }
+        }));
+        Method put = MessagesStorage.class.getDeclaredMethod("putMessages", TLRPC.messages_Messages.class,
+                long.class, int.class, int.class, boolean.class, int.class, long.class);
+        hooks.add(XposedBridge.hookMethod(put, new XC_MethodHook() {
+            @Override
+            public void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    // load_type -2: клиент записывает изменённые сообщения
+                    if (!Prefs.get(EDITS) || (Integer) param.args[2] != -2) return;
+                    long dialog = (Long) param.args[1];
+                    for (TLRPC.Message now : ((TLRPC.messages_Messages) param.args[0]).messages) {
+                        read(account.getInt(param.thisObject),
+                                String.format(Locale.US, "uid = %d AND mid = %d", dialog, now.id),
+                                now.message == null ? "" : now.message);
+                    }
+                } catch (Throwable t) {
+                    Main.log("archive edit", t);
+                }
+            }
+        }));
     }
 
-    private void deleted(int account, long channel, List<Integer> ids) {
-        if (ids.isEmpty()) return;
+    private void deleted(int account, long dialog, List<?> ids) {
+        if (ids == null || ids.isEmpty()) return;
         String list = TextUtils.join(",", new ArrayList<>(ids));
-        String where = channel == 0 ? "is_channel = 0 AND mid IN(" + list + ")"
-                : String.format(Locale.US, "uid = %d AND mid IN(%s)", -channel, list);
-        read(account, where, null);
-    }
-
-    private void edited(int account, TLRPC.Message now) {
-        if (now.out) return;
-        long dialog = now.peer_id.channel_id != 0 ? -now.peer_id.channel_id
-                : now.peer_id.chat_id != 0 ? -now.peer_id.chat_id
-                : now.from_id == null ? now.peer_id.user_id : now.from_id.user_id;
-        String text = now.message == null ? "" : now.message;
-        read(account, String.format(Locale.US, "uid = %d AND mid = %d", dialog, now.id), text);
+        read(account, dialog == 0 ? "is_channel = 0 AND mid IN(" + list + ")"
+                : String.format(Locale.US, "uid = %d AND mid IN(%s)", dialog, list), null);
     }
 
     private void read(int account, String where, String newText) {
         MessagesStorage storage = MessagesStorage.getInstance(account);
-        storage.getStorageQueue().postRunnable(() -> {
+        Runnable task = () -> {
             SQLiteCursor cursor = null;
             try {
                 cursor = storage.getDatabase()
@@ -132,7 +128,9 @@ public final class Archive implements Feature {
             } finally {
                 if (cursor != null) cursor.dispose();
             }
-        });
+        };
+        if (Thread.currentThread() == storage.getStorageQueue()) task.run();
+        else storage.getStorageQueue().postRunnable(task);
     }
 
     private void keep(int account, long dialog, TLRPC.Message old, String newText) throws Exception {
@@ -142,6 +140,10 @@ public final class Archive implements Feature {
         if (newText != null && newText.equals(was)) return;
 
         JSONObject record = new JSONObject();
+        MessagesController controller = MessagesController.getInstance(account);
+        TLRPC.Chat chat = dialog < 0 ? controller.getChat(-dialog) : null;
+        TLRPC.User user = dialog > 0 ? controller.getUser(dialog) : null;
+        record.put("name", chat != null ? chat.title : user != null ? user.first_name : String.valueOf(dialog));
         record.put("account", account).put("dialog", dialog).put("id", old.id)
                 .put("sent", old.date).put("saved", System.currentTimeMillis()).put("was", was);
         if (newText != null) record.put("now", newText);
@@ -180,22 +182,11 @@ public final class Archive implements Feature {
     }
 
     private static long quota() {
-        return Math.max(10, Prefs.number(QUOTA)) * 1024L * 1024L;
+        return Prefs.number(QUOTA) == 0 ? Long.MAX_VALUE : Prefs.number(QUOTA) * 1024L * 1024L;
     }
 
     private static long maxAge() {
         return Prefs.number(DAYS) * 86_400_000L;
-    }
-
-    private static int next(int value, int... choices) {
-        for (int i = 0; i < choices.length - 1; i++) if (choices[i] == value) return choices[i + 1];
-        return choices[0];
-    }
-
-    private void change(Ui ui, String key, int value) {
-        Prefs.setNumber(key, value);
-        io.execute(() -> vault().trim(quota(), maxAge(), System.currentTimeMillis()));
-        ui.refresh();
     }
 
     @Override
@@ -204,16 +195,57 @@ public final class Archive implements Feature {
         ui.check("Сохранять удалённые", DELETED);
         ui.check("Сохранять историю правок", EDITS);
         ui.check("Копировать скачанные вложения", MEDIA);
-        ui.row("Лимит", Prefs.number(QUOTA) + " МБ",
-                () -> change(ui, QUOTA, next(Prefs.number(QUOTA), 100, 200, 500, 1024, 4096)));
-        ui.row("Хранить", Prefs.number(DAYS) == 0 ? "без срока" : Prefs.number(DAYS) + " дн.",
-                () -> change(ui, DAYS, next(Prefs.number(DAYS), 7, 30, 90, 0)));
-        ui.row("Хранилище", "№" + (Prefs.number(PLACE) + 1) + " из " + places().length,
-                () -> change(ui, PLACE, (Prefs.number(PLACE) + 1) % places().length));
-        ui.row("Очистить архив", vault().size() / 1024 + " КБ", () -> {
-            io.execute(() -> {
-                vault().clear();
-                AndroidUtilities.runOnUIThread(ui::refresh);
+        ui.slider("Память", QUOTA, new int[]{100, 200, 500, 1024, 2048, 4096, 10240, 0},
+                v -> v == 0 ? "без ограничений" : v < 1024 ? v + " МБ" : v / 1024 + " ГБ");
+        ui.slider("Хранить", DAYS, new int[]{1, 3, 7, 14, 30, 90, 180, 365, 0},
+                v -> v == 0 ? "бессрочно" : v + " дн.");
+        if (places().length > 1) {
+            ui.row("Хранилище", "№" + (Prefs.number(PLACE) + 1) + " из " + places().length, () -> {
+                Prefs.setNumber(PLACE, (Prefs.number(PLACE) + 1) % places().length);
+                ui.refresh();
+            });
+        }
+        ui.row("Журнал", vault().size() / 1024 + " КБ", () -> journal(ui));
+        ui.row("Очистить архив", "", () -> io.execute(() -> {
+            vault().clear();
+            AndroidUtilities.runOnUIThread(ui::refresh);
+        }));
+    }
+
+    private void journal(Ui ui) {
+        io.execute(() -> {
+            vault().trim(quota(), maxAge(), System.currentTimeMillis());
+            StringBuilder out = new StringBuilder();
+            SimpleDateFormat time = new SimpleDateFormat("dd.MM HH:mm", Locale.getDefault());
+            for (String text : vault().records(200)) {
+                try {
+                    JSONObject record = new JSONObject(text);
+                    out.append(time.format(new Date(record.getLong("saved")))).append(" · ")
+                            .append(record.optString("name")).append('\n');
+                    if (record.has("now")) {
+                        out.append("Изменено. Было: ").append(record.optString("was"))
+                                .append("\nСтало: ").append(record.optString("now"));
+                    } else {
+                        String was = record.optString("was");
+                        out.append("Удалено: ").append(was.isEmpty() ? "(вложение без подписи)" : was);
+                    }
+                    out.append("\n\n");
+                } catch (Exception e) {
+                    Main.log("journal", e);
+                }
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                TextView view = new TextView(ui.context());
+                view.setText(out.length() == 0 ? "Пока пусто" : out);
+                view.setTextIsSelectable(true);
+                view.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+                int pad = AndroidUtilities.dp(24);
+                view.setPadding(pad, 0, pad, pad / 2);
+                ScrollView scroll = new ScrollView(ui.context());
+                scroll.addView(view);
+                new AlertDialog.Builder(ui.context()).setTitle("Журнал").setView(scroll)
+                        .setPositiveButton("Закрыть", (dialog, which) -> {
+                        }).show();
             });
         });
     }

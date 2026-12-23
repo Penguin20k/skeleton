@@ -66,8 +66,7 @@ final class SendHooks {
                 SendMenu.Action action = SendMenu.take();
                 if (action == SendMenu.Action.AS_IS) return;
                 boolean always = Prefs.get(Prefs.STRIP_ALWAYS);
-                boolean choose = action == null && Prefs.get("send_ask");
-                if (action == null && !always && !choose) return;
+                if (action == null && !always) return;
                 try {
                     // 7-й аргумент prepareSendingMedia: forceDocument
                     boolean asFile = !isMedia || Boolean.TRUE.equals(param.args[7]);
@@ -76,11 +75,7 @@ final class SendHooks {
                     List<Item> items = isMedia ? fromMedia(args) : fromDocuments(args);
                     // Дальше решаем сами: без обработки файл не уйдёт
                     param.setResult(null);
-                    if (choose) {
-                        chooseMode(target, args, items, isMedia);
-                    } else {
-                        process(target, args, items, isMedia, action, asFile);
-                    }
+                    process(target, args, items, isMedia, action, asFile);
                 } catch (Throwable t) {
                     param.setResult(null);
                     fail(t);
@@ -110,34 +105,6 @@ final class SendHooks {
         }
         if (items.isEmpty()) throw new IOException("не удалось прочитать файл");
         new Thread(() -> send(target, args, items, isMedia, null, clean)).start();
-    }
-
-    private static void chooseMode(Method target, Object[] args, List<Item> items, boolean isMedia) {
-        AndroidUtilities.runOnUIThread(() -> {
-            BaseFragment fragment = LaunchActivity.getLastFragment();
-            if (fragment == null || fragment.getParentActivity() == null) {
-                fail(new IOException("не удалось открыть окно"));
-                return;
-            }
-            CharSequence[] titles = {"Очистить метаданные", "Переименовать",
-                    "Очистить и переименовать", "Без изменений"};
-            SendMenu.Action[] actions = {SendMenu.Action.STRIP, SendMenu.Action.RENAME,
-                    SendMenu.Action.STRIP_RENAME, SendMenu.Action.AS_IS};
-            new AlertDialog.Builder(fragment.getParentActivity())
-                    .setTitle("Как отправить")
-                    .setItems(titles, (dialog, which) -> {
-                        try {
-                            if (actions[which] == SendMenu.Action.AS_IS) {
-                                XposedBridge.invokeOriginalMethod(target, null, args);
-                            } else {
-                                process(target, args, items, isMedia, actions[which], true);
-                            }
-                        } catch (Throwable t) {
-                            fail(t);
-                        }
-                    })
-                    .show();
-        });
     }
 
     @SuppressWarnings("unchecked")

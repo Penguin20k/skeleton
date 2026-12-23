@@ -6,8 +6,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.List;
 
 /**
  * Папка с квотой. Имя записи начинается со времени создания (для удаления по возрасту),
@@ -92,6 +96,25 @@ final class Vault {
         File[] files = dir.listFiles();
         if (files != null) for (File file : files) if (created(file) >= 0) sum += file.length();
         return sum;
+    }
+
+    /** Тексты записей, новые первыми. */
+    List<String> records(int limit) {
+        List<String> result = new ArrayList<>();
+        String[] names = dir.list((folder, name) -> name.endsWith(".json"));
+        if (names == null) return result;
+        Arrays.sort(names, Collections.reverseOrder());
+        for (String name : names) {
+            File file = new File(dir, name);
+            if (result.size() >= limit) break;
+            if (created(file) < 0) continue;
+            try {
+                result.add(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            } catch (IOException ignored) {
+                // запись удалена чисткой
+            }
+        }
+        return result;
     }
 
     synchronized void clear() {

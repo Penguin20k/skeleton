@@ -20,7 +20,7 @@ __id__ = "dex_skeleton"
 __name__ = "Herogramm"
 __description__ = "Думаю итак всё ясно."
 __author__ = "palata_bezdomnogo"
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 __icon__ = "ikonki857/5"
 __category__ = ["appearance"]
 __min_version__ = "13.2.2"
@@ -142,7 +142,7 @@ class Updater:
 
         builder = AlertDialogBuilder(fragment.getParentActivity())
         builder.set_title(f"{tr('available')} {release['tag']}")
-        builder.set_message(release["notes"][:1500] or f"{self.installed} → {release['tag']}")
+        builder.set_message(f"{self.installed} → {release['tag']}")
         builder.set_positive_button(tr("update"), accept)
         builder.set_negative_button(tr("later"), lambda dialog, *args: dialog.dismiss())
         builder.show()

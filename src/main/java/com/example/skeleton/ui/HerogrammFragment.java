@@ -11,6 +11,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -33,11 +34,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.function.IntFunction;
 
 public class HerogrammFragment extends BaseFragment {
     private static final int EXPORT = 7101;
     private static final int IMPORT = 7102;
-    private static final String REPOSITORY = "https://github.com/Penguin20k/skeleton";
 
     private static final int HOME = 0;
     private static final int SPAM = 1;
@@ -97,14 +98,15 @@ public class HerogrammFragment extends BaseFragment {
             row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
             row(context, "Отправка файлов", null, "msg_sendfile", true, v -> open(FILES));
             row(context, "Настройки", null, "msg_settings", false, v -> open(SETTINGS));
-            header(context, "Ссылки");
-            row(context, "Исходный код", "GitHub", "msg_link", true, v -> browse(REPOSITORY));
+            header(context, "О плагине");
             row(context, "Обновление", Main.version(), "msg_retry", false, v -> open(UPDATES));
         } else if (page == MODULES) {
             Features.settings(ui(context));
         } else if (page == SPAM) {
             header(context, "Повторы и слова");
             check(context, "Скрывать одинаковые сообщения", Prefs.DUPLICATES);
+            slider(context, "Показывать копий до скрытия", Prefs.REPEAT_AFTER,
+                    new int[]{1, 2, 3, 4, 5, 7, 10, 15, 20}, String::valueOf);
             check(context, "Только длинные повторы (от 60 знаков)", Prefs.LONG_DUPLICATES);
             check(context, "Скрывать по словам", Prefs.KEYWORDS_ON);
             row(context, "Список слов", null, "msg_edit", false, v -> editKeywords(context));
@@ -123,8 +125,6 @@ public class HerogrammFragment extends BaseFragment {
             header(context, "Автоматически");
             check(context, "Очищать каждый отправляемый файл", Prefs.STRIP_ALWAYS);
         } else if (page == SETTINGS) {
-            header(context, "Вид");
-            check(context, "Строка Herogramm в настройках", Prefs.SETTINGS_ROW);
             header(context, "Резервная копия");
             row(context, "Экспорт в файл", null, "msg_share", true,
                     v -> pick(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
@@ -170,24 +170,52 @@ public class HerogrammFragment extends BaseFragment {
             }
 
             @Override
+            public void slider(String title, String key, int[] values, IntFunction<String> label) {
+                HerogrammFragment.this.slider(context, title, key, values, label);
+            }
+
+            @Override
             public void refresh() {
                 build(context);
             }
         };
     }
 
-    private void open(int target) {
-        presentFragment(new HerogrammFragment(target));
+    private void slider(Context context, String title, String key, int[] values,
+                        IntFunction<String> label) {
+        int index = 0;
+        for (int i = 0; i < values.length; i++) if (values[i] == Prefs.number(key)) index = i;
+        TextView text = new TextView(context);
+        text.setTextSize(16);
+        text.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        text.setPadding(AndroidUtilities.dp(21), AndroidUtilities.dp(12), AndroidUtilities.dp(21), 0);
+        text.setText(title + ": " + label.apply(values[index]));
+        add(text);
+        SeekBar bar = new SeekBar(context);
+        bar.setMax(values.length - 1);
+        bar.setProgress(index);
+        bar.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(12),
+                AndroidUtilities.dp(24), AndroidUtilities.dp(12));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                text.setText(title + ": " + label.apply(values[progress]));
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seek) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seek) {
+                Prefs.setNumber(key, values[seek.getProgress()]);
+            }
+        });
+        add(bar);
     }
 
-    private void browse(String url) {
-        Activity activity = getParentActivity();
-        if (activity == null) return;
-        try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Exception e) {
-            toast("Не удалось открыть ссылку");
-        }
+    private void open(int target) {
+        presentFragment(new HerogrammFragment(target));
     }
 
     /** Значок, название и версия, как на экране настроек exteraGram. */

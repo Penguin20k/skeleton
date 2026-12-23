@@ -29,5 +29,8 @@ public interface Feature {
         void row(String text, String value, Runnable action);
 
         void refresh();
+
+        /** Ползунок по списку значений; значение хранится как число. */
+        void slider(String title, String key, int[] values, java.util.function.IntFunction<String> label);
     }
 }

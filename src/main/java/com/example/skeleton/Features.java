@@ -7,7 +7,7 @@ import java.util.List;
 
 public final class Features {
     // Отсутствующий класс пропускается, поэтому модули ставятся и откатываются независимо
-    private static final String[] NAMES = {"Ghost", "SendAsk", "Notes", "Archive"};
+    private static final String[] NAMES = {"Ghost", "Premium", "Notes", "Archive"};
     private static final List<Feature> LOADED = new ArrayList<>();
 
     private Features() {
