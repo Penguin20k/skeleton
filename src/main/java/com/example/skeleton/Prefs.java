@@ -6,6 +6,11 @@ import android.content.SharedPreferences;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+
 /** Настройки Herogramm, их экспорт и импорт. */
 public final class Prefs {
     public static final String DUPLICATES = "filter_duplicates";
@@ -27,6 +32,8 @@ public final class Prefs {
 
     private static final String[] FLAGS = {DUPLICATES, KEYWORDS_ON, RENAME, STRIP, AUTO_CHECK,
             STRIP_ALWAYS, FORWARDS, LINKS, BUTTONS, STICKERS, GIFS, LONG_DUPLICATES, PRIVATE, SETTINGS_ROW};
+    private static final Set<String> EXTRA = new LinkedHashSet<>();
+    private static final Map<String, Integer> NUMBERS = new LinkedHashMap<>();
     private static SharedPreferences prefs;
 
     private Prefs() {
@@ -48,6 +55,25 @@ public final class Prefs {
         SpamFilter.reset();
     }
 
+    /** Флаг модуля: по умолчанию выключен, попадает в экспорт. */
+    public static void register(String key) {
+        EXTRA.add(key);
+    }
+
+    public static void register(String key, int fallback) {
+        NUMBERS.put(key, fallback);
+    }
+
+    public static int number(String key) {
+        Integer fallback = NUMBERS.get(key);
+        int value = fallback == null ? 0 : fallback;
+        return prefs == null ? value : prefs.getInt(key, value);
+    }
+
+    public static void setNumber(String key, int value) {
+        prefs.edit().putInt(key, value).apply();
+    }
+
     public static String keywords() {
         return prefs == null ? "" : prefs.getString(KEYWORDS, "");
     }
@@ -66,6 +92,8 @@ public final class Prefs {
         JSONObject json = new JSONObject();
         json.put("app", "herogramm");
         for (String key : FLAGS) json.put(key, get(key));
+        for (String key : EXTRA) json.put(key, get(key));
+        for (String key : NUMBERS.keySet()) json.put(key, number(key));
         json.put(KEYWORDS, keywords());
         return json.toString(2);
     }
@@ -79,6 +107,12 @@ public final class Prefs {
         SharedPreferences.Editor editor = prefs.edit();
         for (String key : FLAGS) {
             if (json.has(key)) editor.putBoolean(key, json.getBoolean(key));
+        }
+        for (String key : EXTRA) {
+            if (json.has(key)) editor.putBoolean(key, json.getBoolean(key));
+        }
+        for (String key : NUMBERS.keySet()) {
+            if (json.has(key)) editor.putInt(key, Math.max(0, json.getInt(key)));
         }
         if (json.has(KEYWORDS)) editor.putString(KEYWORDS, json.getString(KEYWORDS));
         editor.apply();

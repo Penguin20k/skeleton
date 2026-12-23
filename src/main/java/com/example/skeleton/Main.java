@@ -42,6 +42,7 @@ public final class Main {
         started = true;
         Prefs.init(ApplicationLoader.applicationContext);
         SendHooks.cleanOldFiles();
+        Features.start(HOOKS);
         // Каждая функция ставится отдельно: сбой одной не ломает остальные
         run("settings", Main::hookSettings);
         run("spam", Main::hookSpamFilter);
@@ -58,6 +59,7 @@ public final class Main {
             }
         }
         HOOKS.clear();
+        Features.stop();
         updateCheck = null;
         started = false;
     }

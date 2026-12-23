@@ -64,8 +64,10 @@ final class SendHooks {
             @Override
             public void beforeHookedMethod(MethodHookParam param) {
                 SendMenu.Action action = SendMenu.take();
+                if (action == SendMenu.Action.AS_IS) return;
                 boolean always = Prefs.get(Prefs.STRIP_ALWAYS);
-                if (action == null && !always) return;
+                boolean choose = action == null && Prefs.get("send_ask");
+                if (action == null && !always && !choose) return;
                 try {
                     // 7-й аргумент prepareSendingMedia: forceDocument
                     boolean asFile = !isMedia || Boolean.TRUE.equals(param.args[7]);
@@ -74,23 +76,10 @@ final class SendHooks {
                     List<Item> items = isMedia ? fromMedia(args) : fromDocuments(args);
                     // Дальше решаем сами: без обработки файл не уйдёт
                     param.setResult(null);
-                    if (action == SendMenu.Action.RENAME) {
-                        if (!asFile || items.size() != 1) {
-                            throw new IOException("переименовать можно только один файл, отправляемый файлом");
-                        }
-                        ask(target, args, items, isMedia, always);
+                    if (choose) {
+                        chooseMode(target, args, items, isMedia);
                     } else {
-                        List<Item> clean = new ArrayList<>();
-                        for (Item item : items) {
-                            if (MetadataCleaner.supports(item.name)) {
-                                // Сжимаемое видео Telegram перекодирует сам
-                                if (asFile || item.media == null || item.media.videoEditedInfo == null) clean.add(item);
-                            } else if (asFile) {
-                                throw new IOException("не умею очищать " + item.name);
-                            }
-                        }
-                        if (items.isEmpty()) throw new IOException("не удалось прочитать файл");
-                        new Thread(() -> send(target, args, items, isMedia, null, clean)).start();
+                        process(target, args, items, isMedia, action, asFile);
                     }
                 } catch (Throwable t) {
                     param.setResult(null);
@@ -98,6 +87,57 @@ final class SendHooks {
                 }
             }
         }));
+    }
+
+    /** action == null означает автоматическую очистку. */
+    private static void process(Method target, Object[] args, List<Item> items, boolean isMedia,
+                                SendMenu.Action action, boolean asFile) throws IOException {
+        if (action == SendMenu.Action.RENAME || action == SendMenu.Action.STRIP_RENAME) {
+            if (!asFile || items.size() != 1) {
+                throw new IOException("переименовать можно только один файл, отправляемый файлом");
+            }
+            ask(target, args, items, isMedia, action == SendMenu.Action.STRIP_RENAME);
+            return;
+        }
+        List<Item> clean = new ArrayList<>();
+        for (Item item : items) {
+            if (MetadataCleaner.supports(item.name)) {
+                // Сжимаемое видео Telegram перекодирует сам
+                if (asFile || item.media == null || item.media.videoEditedInfo == null) clean.add(item);
+            } else if (asFile) {
+                throw new IOException("не умею очищать " + item.name);
+            }
+        }
+        if (items.isEmpty()) throw new IOException("не удалось прочитать файл");
+        new Thread(() -> send(target, args, items, isMedia, null, clean)).start();
+    }
+
+    private static void chooseMode(Method target, Object[] args, List<Item> items, boolean isMedia) {
+        AndroidUtilities.runOnUIThread(() -> {
+            BaseFragment fragment = LaunchActivity.getLastFragment();
+            if (fragment == null || fragment.getParentActivity() == null) {
+                fail(new IOException("не удалось открыть окно"));
+                return;
+            }
+            CharSequence[] titles = {"Очистить метаданные", "Переименовать",
+                    "Очистить и переименовать", "Без изменений"};
+            SendMenu.Action[] actions = {SendMenu.Action.STRIP, SendMenu.Action.RENAME,
+                    SendMenu.Action.STRIP_RENAME, SendMenu.Action.AS_IS};
+            new AlertDialog.Builder(fragment.getParentActivity())
+                    .setTitle("Как отправить")
+                    .setItems(titles, (dialog, which) -> {
+                        try {
+                            if (actions[which] == SendMenu.Action.AS_IS) {
+                                XposedBridge.invokeOriginalMethod(target, null, args);
+                            } else {
+                                process(target, args, items, isMedia, actions[which], true);
+                            }
+                        } catch (Throwable t) {
+                            fail(t);
+                        }
+                    })
+                    .show();
+        });
     }
 
     @SuppressWarnings("unchecked")
@@ -175,7 +215,11 @@ final class SendHooks {
                     .setView(layout)
                     .setPositiveButton("Отправить", (dialog, which) -> {
                         String newName = safeName(input.getText().toString(), items.get(0).name);
-                        List<Item> clean = strip && MetadataCleaner.supports(newName) ? items : new ArrayList<>();
+                        if (strip && !MetadataCleaner.supports(newName)) {
+                            fail(new IOException("не умею очищать " + newName));
+                            return;
+                        }
+                        List<Item> clean = strip ? items : new ArrayList<>();
                         new Thread(() -> send(target, args, items, isMedia, newName, clean)).start();
                     })
                     .setNegativeButton("Отмена", (dialog, which) -> {

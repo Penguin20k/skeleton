@@ -14,6 +14,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.example.skeleton.Feature;
+import com.example.skeleton.Features;
 import com.example.skeleton.Main;
 import com.example.skeleton.Prefs;
 
@@ -42,8 +44,9 @@ public class HerogrammFragment extends BaseFragment {
     private static final int FILES = 2;
     private static final int SETTINGS = 3;
     private static final int UPDATES = 4;
+    private static final int MODULES = 5;
     private static final String[] TITLES = {
-            "Herogramm", "Фильтр спама", "Отправка файлов", "Настройки", "Обновление"};
+            "Herogramm", "Фильтр спама", "Отправка файлов", "Настройки", "Обновление", "Модули"};
 
 
     private final int page;
@@ -90,12 +93,15 @@ public class HerogrammFragment extends BaseFragment {
         if (page == HOME) {
             logo(context);
             header(context, "Категории");
+            row(context, "Модули", null, "msg_settings", true, v -> open(MODULES));
             row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
             row(context, "Отправка файлов", null, "msg_sendfile", true, v -> open(FILES));
             row(context, "Настройки", null, "msg_settings", false, v -> open(SETTINGS));
             header(context, "Ссылки");
             row(context, "Исходный код", "GitHub", "msg_link", true, v -> browse(REPOSITORY));
             row(context, "Обновление", Main.version(), "msg_retry", false, v -> open(UPDATES));
+        } else if (page == MODULES) {
+            Features.settings(ui(context));
         } else if (page == SPAM) {
             header(context, "Повторы и слова");
             check(context, "Скрывать одинаковые сообщения", Prefs.DUPLICATES);
@@ -133,6 +139,41 @@ public class HerogrammFragment extends BaseFragment {
             row(context, "Проверить обновления", Main.version(), "msg_retry", true, v -> Main.checkUpdates());
             check(context, "Проверять при запуске", Prefs.AUTO_CHECK);
         }
+    }
+
+    private Feature.Ui ui(Context context) {
+        return new Feature.Ui() {
+            @Override
+            public Context context() {
+                return context;
+            }
+
+            @Override
+            public void header(String text) {
+                HerogrammFragment.this.header(context, text);
+            }
+
+            @Override
+            public void check(String text, String key) {
+                TextCheckCell cell = new TextCheckCell(context);
+                cell.setTextAndCheck(text, Prefs.get(key), true);
+                cell.setOnClickListener(v -> {
+                    Prefs.set(key, !Prefs.get(key));
+                    refresh();
+                });
+                add(cell);
+            }
+
+            @Override
+            public void row(String text, String value, Runnable action) {
+                HerogrammFragment.this.row(context, text, value, "msg_settings", true, v -> action.run());
+            }
+
+            @Override
+            public void refresh() {
+                build(context);
+            }
+        };
     }
 
     private void open(int target) {

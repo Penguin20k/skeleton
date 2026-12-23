@@ -19,7 +19,7 @@ import java.util.WeakHashMap;
 
 /** Пункты в меню, которое открывается зажатием кнопки отправки вложения. */
 final class SendMenu {
-    enum Action { RENAME, STRIP }
+    enum Action { RENAME, STRIP, STRIP_RENAME, AS_IS }
 
     private static final class Sender {
         View button;
@@ -86,6 +86,13 @@ final class SendMenu {
         }
         if (Prefs.get(Prefs.RENAME)) {
             options.add(R.drawable.msg_edit, "Переименовать", () -> choose(Action.RENAME, sender));
+        }
+        if (Prefs.get(Prefs.STRIP) && Prefs.get(Prefs.RENAME)) {
+            options.add(R.drawable.msg_edit, "Очистить и переименовать",
+                    () -> choose(Action.STRIP_RENAME, sender));
+        }
+        if (Prefs.get(Prefs.STRIP_ALWAYS)) {
+            options.add(R.drawable.msg_sendfile, "Без изменений", () -> choose(Action.AS_IS, sender));
         }
     }
 

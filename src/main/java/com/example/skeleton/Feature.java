@@ -1,0 +1,33 @@
+package com.example.skeleton;
+
+import android.content.Context;
+
+import de.robv.android.xposed.XC_MethodHook;
+
+import java.util.List;
+
+/** Отключаемый модуль. Новый модуль = новый файл в пакете features. */
+public interface Feature {
+    default void register() {
+    }
+
+    void install(List<XC_MethodHook.Unhook> hooks) throws Exception;
+
+    default void settings(Ui ui) {
+    }
+
+    default void stop() {
+    }
+
+    interface Ui {
+        Context context();
+
+        void header(String text);
+
+        void check(String text, String key);
+
+        void row(String text, String value, Runnable action);
+
+        void refresh();
+    }
+}

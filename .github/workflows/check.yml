@@ -1,0 +1,28 @@
+name: Check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - run: python3 -c "import ast,pathlib; [ast.parse(p.read_text()) for p in pathlib.Path('loader').glob('*.py')]"
+    - uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+    - name: Download exteragram.jar
+      run: |
+        mkdir -p libs
+        curl -fL -o libs/exteragram.jar https://raw.githubusercontent.com/Penguin20k/re-extera-fork/f6e45fd85d03adfa3a388762e262f65fb25cd102/libs/exteragram.jar
+        echo "6243c84029bdd86cb4036765f571b0113b11e12dfde77d1f8400387e4c404439  libs/exteragram.jar" | sha256sum -c
+    - run: chmod +x ./gradlew && ./gradlew buildDex
+    - run: python3 loader/build.py
+    - uses: actions/upload-artifact@v4
+      with:
+        name: skeleton-plugin
+        path: build/plugin/skeleton.plugin
