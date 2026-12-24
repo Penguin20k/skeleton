@@ -1,6 +1,7 @@
 package com.example.skeleton.features;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -19,7 +20,6 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.ChatAvatarContainer;
-import org.telegram.ui.Components.SizeNotifierFrameLayout;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -62,10 +62,7 @@ public final class HistoryScreen extends BaseFragment {
         });
         header(context);
 
-        SizeNotifierFrameLayout root = new SizeNotifierFrameLayout(context);
-        Drawable wallpaper = Theme.getCachedWallpaper();
-        if (wallpaper != null) root.setBackgroundImage(wallpaper, false);
-        else root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        FrameLayout root = new Wallpaper(context);
 
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -81,6 +78,35 @@ public final class HistoryScreen extends BaseFragment {
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         fragmentView = root;
         return root;
+    }
+
+    /** Обои на весь экран с обрезкой по центру. */
+    private static final class Wallpaper extends FrameLayout {
+        private final Drawable image = Theme.getCachedWallpaper();
+
+        Wallpaper(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (image == null) return;
+            int width = image.getIntrinsicWidth();
+            int height = image.getIntrinsicHeight();
+            if (width <= 0 || height <= 0) {
+                image.setBounds(0, 0, getWidth(), getHeight());
+            } else {
+                float scale = Math.max(getWidth() / (float) width, getHeight() / (float) height);
+                int w = (int) Math.ceil(width * scale);
+                int h = (int) Math.ceil(height * scale);
+                int x = (getWidth() - w) / 2;
+                int y = (getHeight() - h) / 2;
+                image.setBounds(x, y, x + w, y + h);
+            }
+            image.draw(canvas);
+        }
     }
 
     private void header(Context context) {

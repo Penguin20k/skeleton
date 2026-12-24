@@ -8,12 +8,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.text.InputType;
 import android.util.Base64;
-import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import com.example.skeleton.Feature;
@@ -54,6 +51,14 @@ public final class ChatLock implements Feature {
     private static SharedPreferences store() {
         return ApplicationLoader.applicationContext
                 .getSharedPreferences("herogramm_lock", Context.MODE_PRIVATE);
+    }
+
+    private static View padded(EditText input) {
+        FrameLayout box = new FrameLayout(input.getContext());
+        int side = AndroidUtilities.dp(24);
+        box.setPadding(side, 0, side, 0);
+        box.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        return box;
     }
 
     private static Set<String> chats() {
@@ -103,7 +108,7 @@ public final class ChatLock implements Feature {
 
     private static void prompt(Context context, String title, Consumer<String> done) {
         EditText input = field(context);
-        new AlertDialog.Builder(context).setTitle(title).setView(input)
+        new AlertDialog.Builder(context).setTitle(title).setView(padded(input))
                 .setPositiveButton("Готово", (dialog, which) -> done.accept(input.getText().toString()))
                 .setNegativeButton("Отмена", (dialog, which) -> {
                 })
@@ -133,7 +138,7 @@ public final class ChatLock implements Feature {
                             ChatActivity chat = (ChatActivity) param.thisObject;
                             // Предпросмотр по долгому нажатию в списке чатов
                             if (chat.isInPreviewMode() && chats().contains(key(chat))) {
-                                ((View) param.getResult()).setAlpha(0);
+                                ((View) param.getResult()).setVisibility(View.INVISIBLE);
                             }
                             ActionBarMenuItem menu = (ActionBarMenuItem) header.get(chat);
                             if (menu == null) return;
@@ -180,7 +185,11 @@ public final class ChatLock implements Feature {
             public void beforeHookedMethod(MethodHookParam param) {
                 if ((Integer) param.args[0] != RESET_CODE) return;
                 param.setResult(null);
-                if ((Integer) param.args[1] != Activity.RESULT_OK) return;
+                if ((Integer) param.args[1] != Activity.RESULT_OK) {
+                    BaseFragment current = LaunchActivity.getLastFragment();
+                    if (current instanceof ChatActivity) guard((ChatActivity) current);
+                    return;
+                }
                 for (BaseFragment fragment : new HashSet<>(screens.keySet())) dismiss(fragment);
                 Activity activity = (Activity) param.thisObject;
                 newPassword(activity, () -> toast("Пароль изменён, откройте чат снова"));
@@ -215,49 +224,39 @@ public final class ChatLock implements Feature {
         View content = chat.getFragmentView();
         if (content == null || chat.isInPreviewMode()) return;
         if (!chats().contains(key(chat)) || unlocked.contains(chat)) {
-            content.setAlpha(1);
+            content.setVisibility(View.VISIBLE);
             return;
         }
-        content.setAlpha(0);
+        content.setVisibility(View.INVISIBLE);
         Dialog shown = screens.get(chat);
-        if (shown != null && shown.isShowing()) return;
         Activity activity = chat.getParentActivity();
-        Dialog screen = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        int pad = AndroidUtilities.dp(32);
-        box.setPadding(pad, pad, pad, pad);
-        TextView title = new TextView(activity);
-        title.setText("🔒 Чат под замком");
-        title.setTextSize(20);
-        title.setGravity(Gravity.CENTER);
-        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-        box.addView(title);
+        if (activity == null || shown != null && shown.isShowing()) return;
         EditText input = field(activity);
-        box.addView(input, new LinearLayout.LayoutParams(-1, -2));
-        Button open = new Button(activity);
-        open.setText("Открыть");
-        open.setOnClickListener(v -> {
-            if (matches(input.getText().toString())) {
-                unlocked.add(chat);
-                content.setAlpha(1);
-                dismiss(chat);
-            } else {
-                input.setText("");
-                toast("Неверный пароль");
-            }
-        });
-        box.addView(open);
-        Button forgot = new Button(activity);
-        forgot.setText("Забыли пароль?");
-        forgot.setOnClickListener(v -> reset(activity));
-        box.addView(forgot);
-        screen.setContentView(box);
-        screen.setOnCancelListener(dialog -> chat.finishFragment());
-        screens.put(chat, screen);
-        screen.show();
+        AlertDialog window = new AlertDialog.Builder(activity)
+                .setTitle("🔒 Чат под замком")
+                .setView(padded(input))
+                .setPositiveButton("Открыть", (dialog, which) -> {
+                    if (matches(input.getText().toString())) {
+                        unlocked.add(chat);
+                        content.setVisibility(View.VISIBLE);
+                        screens.remove(chat);
+                    } else {
+                        toast("Неверный пароль");
+                        // Окно закрывается само после нажатия, открываем заново
+                        screens.remove(chat);
+                        AndroidUtilities.runOnUIThread(() -> guard(chat), 250);
+                    }
+                })
+                .setNegativeButton("Назад", (dialog, which) -> chat.finishFragment())
+                .setNeutralButton("Забыли пароль?", (dialog, which) -> {
+                    screens.remove(chat);
+                    reset(activity);
+                })
+                .create();
+        window.setCanceledOnTouchOutside(false);
+        window.setOnCancelListener(dialog -> chat.finishFragment());
+        screens.put(chat, window);
+        window.show();
     }
 
     private void dismiss(BaseFragment fragment) {

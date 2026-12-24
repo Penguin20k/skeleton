@@ -1,11 +1,15 @@
 package com.example.skeleton.features;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.text.SpannableStringBuilder;
 import android.util.SparseArray;
+import android.view.View;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
 
 import com.example.skeleton.Feature;
 import com.example.skeleton.Main;
@@ -26,9 +30,11 @@ import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_update;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.Components.AlertsCreator;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -53,6 +59,8 @@ public final class Keeper implements Feature {
     private static final int DELETE_KEEP = 0x446B70;
     /** Пока идёт такое удаление, оно не считается своим и сообщение остаётся. */
     private boolean preserving;
+    /** Галочка в открытом окне удаления. */
+    private CheckBox keepBox;
 
     private final Set<String> deleted = ConcurrentHashMap.newKeySet();
     /** Удалённое самим пользователем с этого телефона удаляется как обычно. */
@@ -129,12 +137,20 @@ public final class Keeper implements Feature {
 
         hook(hooks, MessagesController.class, "deleteMessages", false, p -> {
             if (preserving || !(p.args[0] instanceof ArrayList)) return;
+            if (keepBox != null && keepBox.isChecked() && keepBox.isAttachedToWindow()) return;
             int current = account.getInt(p.thisObject);
             long dialog = (Long) p.args[3];
             for (Object id : (List<?>) p.args[0]) {
                 own.add(current + ":" + dialog + ":" + id);
                 forget(current + ":" + dialog + ":" + id);
             }
+        });
+
+        hook(hooks, AlertsCreator.class, "createDeleteMessagesAlert", true, p -> {
+            keepBox = null;
+            if (!Prefs.get(DELETED) || !(p.args[0] instanceof BaseFragment)) return;
+            Dialog dialog = ((BaseFragment) p.args[0]).getVisibleDialog();
+            if (dialog instanceof AlertDialog) addKeepBox((AlertDialog) dialog);
         });
 
         // Уведомление экрану чата приходит отдельно от записи в базу
@@ -282,6 +298,29 @@ public final class Keeper implements Feature {
             if (option == HISTORY) show(chat, message);
             else confirmDelete(chat, message);
         });
+    }
+
+    private void addKeepBox(AlertDialog dialog) {
+        View child = dialog.getButton(Dialog.BUTTON_POSITIVE);
+        if (child == null) return;
+        // Ищем вертикальную колонку окна и ставим галочку перед кнопками
+        while (child.getParent() instanceof View) {
+            View parent = (View) child.getParent();
+            if (parent instanceof LinearLayout
+                    && ((LinearLayout) parent).getOrientation() == LinearLayout.VERTICAL) {
+                CheckBox box = new CheckBox(child.getContext());
+                box.setText("Сохранить у себя");
+                box.setTextSize(16);
+                box.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+                params.leftMargin = params.rightMargin = AndroidUtilities.dp(20);
+                LinearLayout column = (LinearLayout) parent;
+                column.addView(box, column.indexOfChild(child), params);
+                keepBox = box;
+                return;
+            }
+            child = parent;
+        }
     }
 
     private void confirmDelete(ChatActivity chat, MessageObject message) {

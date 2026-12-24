@@ -155,6 +155,20 @@ public final class Main {
     }
 
     private static void hookSpamFilter() throws Exception {
+        Method measure = org.telegram.ui.Cells.ChatMessageCell.class
+                .getDeclaredMethod("onMeasure", int.class, int.class);
+        measure.setAccessible(true);
+        HOOKS.add(XposedBridge.hookMethod(measure, new XC_MethodHook() {
+            @Override
+            public void afterHookedMethod(MethodHookParam param) {
+                try {
+                    SpamFilter.collapse((org.telegram.ui.Cells.ChatMessageCell) param.thisObject);
+                } catch (Throwable t) {
+                    log("collapse", t);
+                }
+            }
+        }));
+
         for (Method method : ChatActivity.class.getDeclaredMethods()) {
             if (method.getName().equals("processNewMessages") && method.getParameterTypes().length == 2) {
                 method.setAccessible(true);
