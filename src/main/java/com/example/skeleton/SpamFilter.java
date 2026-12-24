@@ -21,11 +21,19 @@ public final class SpamFilter {
         }
     };
 
+    private static final Set<String> MARKED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public static boolean isMarked(MessageObject message) {
+        return Prefs.get(Prefs.FILTER_MARK)
+                && MARKED.contains(message.getDialogId() + ":" + message.getId());
+    }
+
     private SpamFilter() {
     }
 
     static synchronized void reset() {
         SEEN.clear();
+        MARKED.clear();
     }
 
     static synchronized ArrayList<MessageObject> filter(ArrayList<MessageObject> messages) {
@@ -38,7 +46,12 @@ public final class SpamFilter {
         String[] words = keywords ? Prefs.keywords().toLowerCase().split("[\\n,]") : new String[0];
         ArrayList<MessageObject> result = new ArrayList<>(messages.size());
         for (MessageObject message : messages) {
-            if (!isSpam(message, duplicates, words)) result.add(message);
+            if (!isSpam(message, duplicates, words)) {
+                result.add(message);
+            } else if (Prefs.get(Prefs.FILTER_MARK)) {
+                MARKED.add(message.getDialogId() + ":" + message.getId());
+                result.add(message);
+            }
         }
         return result;
     }

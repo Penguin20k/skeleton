@@ -108,6 +108,7 @@ public class HerogrammFragment extends BaseFragment {
             check(context, "Только длинные повторы (от 60 знаков)", Prefs.LONG_DUPLICATES);
             check(context, "Скрывать по словам", Prefs.KEYWORDS_ON);
             row(context, "Список слов", null, "msg_edit", false, v -> editKeywords(context));
+            check(context, "Показывать как удалённые, а не убирать", Prefs.FILTER_MARK);
             header(context, "Что ещё скрывать");
             check(context, "Пересланные сообщения", Prefs.FORWARDS);
             check(context, "Сообщения со ссылками", Prefs.LINKS);

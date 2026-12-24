@@ -10,6 +10,7 @@ import android.util.SparseArray;
 import com.example.skeleton.Feature;
 import com.example.skeleton.Main;
 import com.example.skeleton.Prefs;
+import com.example.skeleton.SpamFilter;
 
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
@@ -24,6 +25,7 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_update;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
@@ -48,6 +50,9 @@ public final class Keeper implements Feature {
     private static final String ALPHA = "deleted_alpha";
     private static final String[] MARKS = {"🗑", "✕", "👻", "удалено"};
     private static final int HISTORY = 0x486973;
+    private static final int DELETE_KEEP = 0x446B70;
+    /** Пока идёт такое удаление, оно не считается своим и сообщение остаётся. */
+    private boolean preserving;
 
     private final Set<String> deleted = ConcurrentHashMap.newKeySet();
     /** Удалённое самим пользователем с этого телефона удаляется как обычно. */
@@ -117,12 +122,13 @@ public final class Keeper implements Feature {
         Field account = field(BaseController.class, "currentAccount");
         Field dictionary = field(ChatActivity.class, "messagesDict");
         Field selected = field(ChatActivity.class, "selectedObject");
+        Field secret = field(ChatActivity.class, "currentEncryptedChat");
         Field time = field(ChatMessageCell.class, "currentTimeString");
         Field textWidth = field(ChatMessageCell.class, "timeTextWidth");
         Field width = field(ChatMessageCell.class, "timeWidth");
 
         hook(hooks, MessagesController.class, "deleteMessages", false, p -> {
-            if (!(p.args[0] instanceof ArrayList)) return;
+            if (preserving || !(p.args[0] instanceof ArrayList)) return;
             int current = account.getInt(p.thisObject);
             long dialog = (Long) p.args[3];
             for (Object id : (List<?>) p.args[0]) {
@@ -243,7 +249,10 @@ public final class Keeper implements Feature {
             MessageObject message = (MessageObject) p.args[0];
             if (message == null || message.messageOwner == null) return;
             boolean edited = message.messageOwner.edit_date > 0 && !message.messageOwner.edit_hide;
-            if (!edited && history(message).isEmpty()) return;
+            boolean versions = edited || !history(message).isEmpty();
+            boolean keepable = Prefs.get(DELETED) && message.isOutOwner() && message.getId() > 0
+                    && !isDeleted(message) && !temporary(message.messageOwner)
+                    && secret.get(p.thisObject) == null;
             @SuppressWarnings("unchecked")
             ArrayList<Integer> icons = (ArrayList<Integer>) p.args[1];
             @SuppressWarnings("unchecked")
@@ -251,17 +260,49 @@ public final class Keeper implements Feature {
             @SuppressWarnings("unchecked")
             ArrayList<Integer> options = (ArrayList<Integer>) p.args[3];
             Context context = ApplicationLoader.applicationContext;
-            icons.add(0, context.getResources()
-                    .getIdentifier("msg_recent", "drawable", context.getPackageName()));
-            items.add(0, "Версии правок");
-            options.add(0, HISTORY);
+            if (versions) {
+                icons.add(0, context.getResources()
+                        .getIdentifier("msg_recent", "drawable", context.getPackageName()));
+                items.add(0, "Версии правок");
+                options.add(0, HISTORY);
+            }
+            if (keepable) {
+                icons.add(context.getResources()
+                        .getIdentifier("msg_delete", "drawable", context.getPackageName()));
+                items.add("Удалить у всех, оставить себе");
+                options.add(DELETE_KEEP);
+            }
         });
         hook(hooks, ChatActivity.class, "processSelectedOption", false, p -> {
-            if ((Integer) p.args[0] != HISTORY) return;
+            int option = (Integer) p.args[0];
+            if (option != HISTORY && option != DELETE_KEEP) return;
             ChatActivity chat = (ChatActivity) p.thisObject;
             MessageObject message = (MessageObject) selected.get(chat);
-            if (message != null) show(chat, message);
+            if (message == null) return;
+            if (option == HISTORY) show(chat, message);
+            else confirmDelete(chat, message);
         });
+    }
+
+    private void confirmDelete(ChatActivity chat, MessageObject message) {
+        ArrayList<Integer> ids = new ArrayList<>();
+        ids.add(message.getId());
+        long dialog = message.getDialogId();
+        new AlertDialog.Builder(chat.getParentActivity())
+                .setTitle("Удалить у всех?")
+                .setMessage("У вас сообщение останется с пометкой.")
+                .setPositiveButton("Удалить", (window, which) -> {
+                    preserving = true;
+                    try {
+                        MessagesController.getInstance(message.currentAccount)
+                                .deleteMessages(ids, null, null, dialog, 0, true, 0);
+                    } finally {
+                        preserving = false;
+                    }
+                })
+                .setNegativeButton("Отмена", (window, which) -> {
+                })
+                .show();
     }
 
     private interface Row {
@@ -316,7 +357,7 @@ public final class Keeper implements Feature {
     }
 
     private boolean isDeleted(MessageObject message) {
-        return message != null && deleted.contains(key(message));
+        return message != null && (deleted.contains(key(message)) || SpamFilter.isMarked(message));
     }
 
     private void forget(String key) {

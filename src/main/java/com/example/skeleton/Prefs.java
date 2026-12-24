@@ -37,9 +37,11 @@ public final class Prefs {
     private static SharedPreferences prefs;
 
     public static final String REPEAT_AFTER = "filter_repeat_after";
+    public static final String FILTER_MARK = "filter_as_deleted";
 
     static {
         NUMBERS.put(REPEAT_AFTER, 1);
+        EXTRA.add(FILTER_MARK);
     }
 
     private Prefs() {
