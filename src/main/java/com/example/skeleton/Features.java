@@ -7,7 +7,14 @@ import java.util.List;
 
 public final class Features {
     // Отсутствующий класс пропускается, поэтому модули ставятся и откатываются независимо
-    private static final String[] NAMES = {"Ghost", "Premium", "Notes", "Keeper", "Archive", "HideRegDate", "Background", "SendConfirm", "ChatLock"};
+    private static final String[] NAMES = {"Ghost", "Premium", "Notes", "Keeper", "Archive", "HideRegDate", "Background", "SendConfirm", "ChatLock", "Export"};
+    public static final String[] TABS = {"Приватность", "Сообщения", "Отправка", "Оформление", "Фон"};
+    private static final String[][] CONTENT = {
+            {"Ghost", "ChatLock"},
+            {"Keeper", "Archive", "Export"},
+            {"SendConfirm"},
+            {"Premium", "Notes"},
+            {"Background"}};
     private static final List<Feature> LOADED = new ArrayList<>();
 
     private Features() {
@@ -41,7 +48,11 @@ public final class Features {
         LOADED.clear();
     }
 
-    public static void settings(Feature.Ui ui) {
-        for (Feature feature : LOADED) feature.settings(ui);
+    public static void settings(Feature.Ui ui, int tab) {
+        for (String name : CONTENT[tab]) {
+            for (Feature feature : LOADED) {
+                if (feature.getClass().getSimpleName().equals(name)) feature.settings(ui);
+            }
+        }
     }
 }

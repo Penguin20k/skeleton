@@ -1,6 +1,7 @@
 package com.example.skeleton.features;
 
 import android.app.Dialog;
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -201,6 +202,7 @@ public final class Keeper implements Feature {
                 db.getWritableDatabase().execSQL("INSERT OR IGNORE INTO deleted VALUES(?)",
                         new Object[]{key});
                 rest.remove(Integer.valueOf(message.id));
+                Export.deleted(current, uid, message);
             });
             p.args[1] = rest;
             if (rest.isEmpty()) p.setResult(new ArrayList<Long>());
@@ -300,27 +302,20 @@ public final class Keeper implements Feature {
         });
     }
 
-    private void addKeepBox(AlertDialog dialog) {
-        View child = dialog.getButton(Dialog.BUTTON_POSITIVE);
-        if (child == null) return;
-        // Ищем вертикальную колонку окна и ставим галочку перед кнопками
-        while (child.getParent() instanceof View) {
-            View parent = (View) child.getParent();
-            if (parent instanceof LinearLayout
-                    && ((LinearLayout) parent).getOrientation() == LinearLayout.VERTICAL) {
-                CheckBox box = new CheckBox(child.getContext());
-                box.setText("Сохранить у себя");
-                box.setTextSize(16);
-                box.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-                params.leftMargin = params.rightMargin = AndroidUtilities.dp(20);
-                LinearLayout column = (LinearLayout) parent;
-                column.addView(box, column.indexOfChild(child), params);
-                keepBox = box;
-                return;
-            }
-            child = parent;
+    private void addKeepBox(AlertDialog dialog) throws Exception {
+        LinearLayout column = (LinearLayout) field(AlertDialog.class, "scrollContainer").get(dialog);
+        if (column == null) {
+            Main.log("keep box", new IllegalStateException("нет scrollContainer"));
+            return;
         }
+        CheckBox box = new CheckBox(column.getContext());
+        box.setText("Сохранить у себя");
+        box.setTextSize(16);
+        box.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.leftMargin = params.rightMargin = AndroidUtilities.dp(20);
+        column.addView(box, params);
+        keepBox = box;
     }
 
     private void confirmDelete(ChatActivity chat, MessageObject message) {
@@ -383,8 +378,15 @@ public final class Keeper implements Feature {
     }
 
     private void remember(String key, String was) {
-        db.getWritableDatabase().execSQL("INSERT OR IGNORE INTO edits VALUES(?,?,?)",
-                new Object[]{key, was, System.currentTimeMillis()});
+        ContentValues row = new ContentValues();
+        row.put("id", key);
+        row.put("text", was);
+        row.put("time", System.currentTimeMillis());
+        // -1: такая версия уже записана из другой точки перехвата
+        if (db.getWritableDatabase().insertWithOnConflict(
+                "edits", null, row, SQLiteDatabase.CONFLICT_IGNORE) != -1) {
+            Export.edited(key, was);
+        }
     }
 
     private static boolean temporary(TLRPC.Message m) {

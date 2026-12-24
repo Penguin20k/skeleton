@@ -44,9 +44,10 @@ public class HerogrammFragment extends BaseFragment {
     private static final int SPAM = 1;
     private static final int SETTINGS = 3;
     private static final int UPDATES = 4;
-    private static final int MODULES = 5;
+    /** Страницы вкладок идут подряд после этой. */
+    private static final int TABS = 10;
     private static final String[] TITLES = {
-            "Herogramm", "Фильтр спама", "", "Настройки", "Обновление", "Модули"};
+            "Herogramm", "Фильтр спама", "", "Настройки", "Обновление"};
 
 
     private final int page;
@@ -64,7 +65,7 @@ public class HerogrammFragment extends BaseFragment {
     @Override
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setTitle(page == HOME ? "" : TITLES[page]);
+        actionBar.setTitle(page == HOME ? "" : page >= TABS ? Features.TABS[page - TABS] : TITLES[page]);
         // Заголовок того же цвета, что и экран, без тени
         int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
         actionBar.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
@@ -93,13 +94,17 @@ public class HerogrammFragment extends BaseFragment {
         if (page == HOME) {
             logo(context);
             header(context, "Категории");
-            row(context, "Модули", null, "msg_settings", true, v -> open(MODULES));
+            String[] icons = {"msg_secret", "msg_discussion", "msg_send", "msg_theme", "msg_recent"};
+            for (int i = 0; i < Features.TABS.length; i++) {
+                int tab = TABS + i;
+                row(context, Features.TABS[i], null, icons[i], true, v -> open(tab));
+            }
             row(context, "Фильтр спама", null, "msg_block", true, v -> open(SPAM));
             row(context, "Настройки", null, "msg_settings", false, v -> open(SETTINGS));
             header(context, "О плагине");
             row(context, "Обновление", Main.version(), "msg_retry", false, v -> open(UPDATES));
-        } else if (page == MODULES) {
-            Features.settings(ui(context));
+        } else if (page >= TABS) {
+            Features.settings(ui(context), page - TABS);
         } else if (page == SPAM) {
             header(context, "Повторы и слова");
             check(context, "Скрывать одинаковые сообщения", Prefs.DUPLICATES);
