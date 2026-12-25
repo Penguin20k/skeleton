@@ -6,9 +6,6 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.hardware.biometrics.BiometricPrompt;
-import android.os.Build;
-import android.os.CancellationSignal;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.InputType;
@@ -54,8 +51,8 @@ public final class ChatLock implements Feature {
     private static final int RESET_CODE = 0x4C4B;
     private final Set<BaseFragment> unlocked = java.util.Collections.newSetFromMap(new WeakHashMap<>());
     private final Map<BaseFragment, Dialog> screens = new WeakHashMap<>();
-    /** Отпечаток запрашивается сам один раз на открытие. */
-    private final Set<BaseFragment> asked = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    /** Чат, для которого подтверждают сброс пароля. */
+    private String resetKey;
     static int stops;
 
     private static SharedPreferences store() {
@@ -83,17 +80,30 @@ public final class ChatLock implements Feature {
         return chats().contains(account + ":" + dialog);
     }
 
-    static void ask(Context context, Runnable then) {
-        prompt(context, "Пароль замка", password -> {
-            if (matches(password)) then.run();
-            else toast("Неверный пароль");
+    /** Отдаёт закрытые чаты аккаунта, к которым подходит введённый пароль. */
+    static void reveal(Context context, int account, Consumer<Set<Long>> then) {
+        prompt(context, "Пароль чата", password -> {
+            Set<Long> opened = new HashSet<>();
+            for (String key : chats()) {
+                String[] parts = key.split(":");
+                if (Integer.parseInt(parts[0]) == account && matches(key, password)) {
+                    opened.add(Long.parseLong(parts[1]));
+                }
+            }
+            if (opened.isEmpty()) toast("Неверный пароль");
+            else then.accept(opened);
         });
+    }
+
+    private static boolean hidden(String key) {
+        // "hide" остался от прошлой версии, где настройка была общей
+        return !store().getBoolean("show:" + key, !store().getBoolean("hide", true));
     }
 
     /** Штатная настройка клиента «не показывать текст» для закрытых чатов. */
     private static void syncPreviews() {
-        boolean hide = store().getBoolean("hide", true);
-        Set<String> wanted = hide ? chats() : new HashSet<>();
+        Set<String> wanted = chats();
+        wanted.removeIf(key -> !hidden(key));
         Set<String> changed = new HashSet<>(store().getStringSet("muted", new HashSet<>()));
         for (String key : new HashSet<>(changed)) {
             if (wanted.contains(key)) continue;
@@ -135,8 +145,8 @@ public final class ChatLock implements Feature {
                         try {
                             Object cell = param.thisObject;
                             StaticLayout old = (StaticLayout) message.get(cell);
-                            if (old == null || !store().getBoolean("hide", true)
-                                    || !isLocked(account.getInt(cell), dialog.getLong(cell))) return;
+                            String key = account.getInt(cell) + ":" + dialog.getLong(cell);
+                            if (old == null || !chats().contains(key) || !hidden(key)) return;
                             message.set(cell, new StaticLayout("🔒 Сообщение", old.getPaint(),
                                     old.getWidth(), Layout.Alignment.ALIGN_NORMAL, 1, 0, false));
                             sender.set(cell, null);
@@ -149,31 +159,6 @@ public final class ChatLock implements Feature {
                 }));
     }
 
-    private void fingerprint(Activity activity, ChatActivity chat) {
-        if (Build.VERSION.SDK_INT < 28 || !store().getBoolean("finger", true)) return;
-        try {
-            new BiometricPrompt.Builder(activity)
-                    .setTitle("Открыть чат")
-                    .setNegativeButton("Пароль", activity.getMainExecutor(), (dialog, which) -> {
-                    })
-                    .build()
-                    .authenticate(new CancellationSignal(), activity.getMainExecutor(),
-                            new BiometricPrompt.AuthenticationCallback() {
-                                @Override
-                                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                                    unlocked.add(chat);
-                                    if (chat.getFragmentView() != null) {
-                                        chat.getFragmentView().setVisibility(View.VISIBLE);
-                                    }
-                                    dismiss(chat);
-                                }
-                            });
-        } catch (Throwable t) {
-            // Нет датчика или разрешения: остаётся пароль
-            Main.log("fingerprint", t);
-        }
-    }
-
     private static byte[] hash(String password, byte[] salt) {
         try {
             KeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 20000, 160);
@@ -183,18 +168,20 @@ public final class ChatLock implements Feature {
         }
     }
 
-    private static void setPassword(String password) {
+    private static void setPassword(String key, String password) {
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
         store().edit()
-                .putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-                .putString("hash", Base64.encodeToString(hash(password, salt), Base64.NO_WRAP))
+                .putString("salt:" + key, Base64.encodeToString(salt, Base64.NO_WRAP))
+                .putString("hash:" + key, Base64.encodeToString(hash(password, salt), Base64.NO_WRAP))
                 .apply();
     }
 
-    private static boolean matches(String password) {
-        byte[] salt = Base64.decode(store().getString("salt", ""), Base64.NO_WRAP);
-        byte[] saved = Base64.decode(store().getString("hash", ""), Base64.NO_WRAP);
+    private static boolean matches(String key, String password) {
+        // Чаты, закрытые прошлой версией, открываются прежним общим паролем
+        String suffix = store().contains("hash:" + key) ? ":" + key : "";
+        byte[] salt = Base64.decode(store().getString("salt" + suffix, ""), Base64.NO_WRAP);
+        byte[] saved = Base64.decode(store().getString("hash" + suffix, ""), Base64.NO_WRAP);
         return salt.length > 0 && MessageDigest.isEqual(saved, hash(password, salt));
     }
 
@@ -220,13 +207,13 @@ public final class ChatLock implements Feature {
                 .show();
     }
 
-    private static void newPassword(Context context, Runnable then) {
-        prompt(context, "Новый пароль (от 4 знаков)", password -> {
+    private static void newPassword(Context context, String key, Runnable then) {
+        prompt(context, "Новый пароль чата (от 4 знаков)", password -> {
             if (password.length() < 4) {
                 toast("Пароль слишком короткий");
                 return;
             }
-            setPassword(password);
+            setPassword(key, password);
             then.run();
         });
     }
@@ -284,7 +271,6 @@ public final class ChatLock implements Feature {
                     @Override
                     public void afterHookedMethod(MethodHookParam param) {
                         unlocked.clear();
-                        asked.clear();
                         stops++;
                     }
                 }));
@@ -301,7 +287,9 @@ public final class ChatLock implements Feature {
                 }
                 for (BaseFragment fragment : new HashSet<>(screens.keySet())) dismiss(fragment);
                 Activity activity = (Activity) param.thisObject;
-                newPassword(activity, () -> toast("Пароль изменён, откройте чат снова"));
+                if (resetKey != null) {
+                    newPassword(activity, resetKey, () -> toast("Пароль изменён, откройте чат снова"));
+                }
                 BaseFragment last = LaunchActivity.getLastFragment();
                 if (last instanceof ChatActivity) last.finishFragment();
             }
@@ -311,23 +299,48 @@ public final class ChatLock implements Feature {
     private void toggle(ChatActivity chat) {
         Context context = chat.getParentActivity();
         String key = key(chat);
-        Set<String> chats = chats();
-        Runnable save = () -> {
-            boolean added = !chats.remove(key);
-            if (added) chats.add(key);
-            store().edit().putStringSet("chats", chats).apply();
-            syncPreviews();
-            unlocked.add(chat);
-            toast(added ? "Замок поставлен" : "Замок снят");
-        };
-        if (!store().contains("hash")) {
-            newPassword(context, save);
-        } else {
-            prompt(context, chats.contains(key) ? "Пароль, чтобы снять замок" : "Пароль замка", password -> {
-                if (matches(password)) save.run();
-                else toast("Неверный пароль");
+        if (!chats().contains(key)) {
+            newPassword(context, key, () -> {
+                Set<String> chats = chats();
+                chats.add(key);
+                store().edit().putStringSet("chats", chats).apply();
+                syncPreviews();
+                unlocked.add(chat);
+                toast("Замок поставлен");
             });
+            return;
         }
+        prompt(context, "Пароль этого чата", password -> {
+            if (matches(key, password)) manage(chat, key);
+            else toast("Неверный пароль");
+        });
+    }
+
+    private void manage(ChatActivity chat, String key) {
+        Context context = chat.getParentActivity();
+        boolean hide = hidden(key);
+        CharSequence[] actions = {"Сменить пароль",
+                hide ? "Показывать текст в списке и уведомлениях" : "Скрывать текст в списке и уведомлениях",
+                "Снять замок"};
+        new AlertDialog.Builder(context)
+                .setTitle("Замок чата")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        newPassword(context, key, () -> toast("Пароль изменён"));
+                    } else if (which == 1) {
+                        store().edit().putBoolean("show:" + key, hide).apply();
+                        syncPreviews();
+                    } else {
+                        Set<String> chats = chats();
+                        chats.remove(key);
+                        store().edit().putStringSet("chats", chats)
+                                .remove("salt:" + key).remove("hash:" + key).remove("show:" + key).apply();
+                        syncPreviews();
+                        unlocked.add(chat);
+                        toast("Замок снят");
+                    }
+                })
+                .show();
     }
 
     private void guard(ChatActivity chat) {
@@ -338,6 +351,7 @@ public final class ChatLock implements Feature {
             return;
         }
         content.setVisibility(View.INVISIBLE);
+        String key = key(chat);
         Dialog shown = screens.get(chat);
         Activity activity = chat.getParentActivity();
         if (activity == null || shown != null && shown.isShowing()) return;
@@ -346,7 +360,7 @@ public final class ChatLock implements Feature {
                 .setTitle("🔒 Чат под замком")
                 .setView(padded(input))
                 .setPositiveButton("Открыть", (dialog, which) -> {
-                    if (matches(input.getText().toString())) {
+                    if (matches(key, input.getText().toString())) {
                         unlocked.add(chat);
                         content.setVisibility(View.VISIBLE);
                         screens.remove(chat);
@@ -360,6 +374,7 @@ public final class ChatLock implements Feature {
                 .setNegativeButton("Назад", (dialog, which) -> chat.finishFragment())
                 .setNeutralButton("Забыли пароль?", (dialog, which) -> {
                     screens.remove(chat);
+                    resetKey = key;
                     reset(activity);
                 })
                 .create();
@@ -367,7 +382,6 @@ public final class ChatLock implements Feature {
         window.setOnCancelListener(dialog -> chat.finishFragment());
         screens.put(chat, window);
         window.show();
-        if (asked.add(chat)) fingerprint(activity, chat);
     }
 
     private void dismiss(BaseFragment fragment) {
@@ -383,28 +397,10 @@ public final class ChatLock implements Feature {
         else activity.startActivityForResult(intent, RESET_CODE);
     }
 
-    private static void toggle(Ui ui, String title, String key) {
-        boolean on = store().getBoolean(key, true);
-        ui.row(title, on ? "вкл" : "выкл", () -> {
-            // Отключение защиты только по паролю
-            ask(ui.context(), () -> {
-                store().edit().putBoolean(key, !on).apply();
-                syncPreviews();
-                ui.refresh();
-            });
-        });
-    }
-
     @Override
     public void settings(Ui ui) {
         ui.header("Замок на чаты");
         ui.row("Чатов под замком", String.valueOf(chats().size()), ui::refresh);
-        if (!store().contains("hash")) return;
-        toggle(ui, "Открывать по отпечатку", "finger");
-        toggle(ui, "Скрывать текст в списке и уведомлениях", "hide");
-        ui.row("Сменить пароль", "", () -> prompt(ui.context(), "Текущий пароль", password -> {
-            if (matches(password)) newPassword(ui.context(), () -> toast("Пароль изменён"));
-            else toast("Неверный пароль");
-        }));
+        ui.row("Пароль и замок", "в меню ⋮ чата", ui::refresh);
     }
 }

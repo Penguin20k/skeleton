@@ -363,8 +363,12 @@ public final class Keeper implements Feature {
             List<DeletedScreen.Item> recent = new ArrayList<>(
                     items.subList(Math.max(0, items.size() - 300), items.size()));
             AndroidUtilities.runOnUIThread(() -> {
-                BaseFragment last = LaunchActivity.getLastFragment();
-                if (last != null) last.presentFragment(new DeletedScreen(account, recent));
+                try {
+                    BaseFragment last = LaunchActivity.getLastFragment();
+                    if (last != null) last.presentFragment(new DeletedScreen(account, recent));
+                } catch (Throwable t) {
+                    Main.log("deleted screen", t);
+                }
             });
         });
     }

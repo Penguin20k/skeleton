@@ -11,6 +11,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.example.skeleton.Main;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessagesController;
@@ -23,8 +25,10 @@ import org.telegram.ui.ChatActivity;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Удалённые сообщения из всех чатов в одной ленте. */
 public final class DeletedScreen extends BaseFragment {
@@ -43,6 +47,7 @@ public final class DeletedScreen extends BaseFragment {
     private LinearLayout list;
     /** Номер сворачивания приложения, на котором открыли закрытые чаты. */
     private int revealed = -1;
+    private final Set<Long> opened = new HashSet<>();
 
     DeletedScreen(int account, List<Item> items) {
         this.account = account;
@@ -51,6 +56,23 @@ public final class DeletedScreen extends BaseFragment {
 
     @Override
     public View createView(Context context) {
+        try {
+            return build(context);
+        } catch (Throwable t) {
+            Main.log("deleted screen", t);
+            TextView error = new TextView(context);
+            error.setText("Не удалось открыть список:\n" + android.util.Log.getStackTraceString(t));
+            error.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            error.setTextIsSelectable(true);
+            ScrollView scroll = new ScrollView(context);
+            scroll.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            scroll.addView(error);
+            fragmentView = scroll;
+            return scroll;
+        }
+    }
+
+    private View build(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle("Удалённые сообщения");
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
@@ -85,19 +107,26 @@ public final class DeletedScreen extends BaseFragment {
         list.removeAllViews();
         int hidden = 0;
         for (Item item : items) {
-            if (revealed != ChatLock.stops && ChatLock.isLocked(account, item.dialog)) {
+            if (ChatLock.isLocked(account, item.dialog)
+                    && (revealed != ChatLock.stops || !opened.contains(item.dialog))) {
                 hidden++;
                 continue;
             }
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
             params.topMargin = AndroidUtilities.dp(6);
-            list.addView(bubble(context, item), params);
+            try {
+                list.addView(bubble(context, item), params);
+            } catch (Throwable t) {
+                Main.log("deleted item", t);
+            }
         }
         if (hidden > 0) {
             TextView button = text(context, "🔒 Показать закрытые (" + hidden + ")", 15);
             background(button);
-            button.setOnClickListener(v -> ChatLock.ask(context, () -> {
+            button.setOnClickListener(v -> ChatLock.reveal(context, account, chats -> {
+                if (revealed != ChatLock.stops) opened.clear();
                 revealed = ChatLock.stops;
+                opened.addAll(chats);
                 fill(context);
             }));
             list.addView(button, 0);
@@ -156,10 +185,11 @@ public final class DeletedScreen extends BaseFragment {
     private static String name(MessagesController controller, long id) {
         if (id > 0) {
             TLRPC.User user = controller.getUser(id);
-            if (user != null) return user.first_name;
+            if (user != null && user.first_name != null) return user.first_name;
+            if (user != null) return "Удалённый аккаунт";
         } else {
             TLRPC.Chat chat = controller.getChat(-id);
-            if (chat != null) return chat.title;
+            if (chat != null && chat.title != null) return chat.title;
         }
         return String.valueOf(id);
     }
