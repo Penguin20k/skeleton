@@ -53,7 +53,6 @@ public final class ChatLock implements Feature {
     private final Map<BaseFragment, Dialog> screens = new WeakHashMap<>();
     /** Чат, для которого подтверждают сброс пароля. */
     private String resetKey;
-    static int stops;
 
     private static SharedPreferences store() {
         return ApplicationLoader.applicationContext
@@ -80,21 +79,6 @@ public final class ChatLock implements Feature {
         return chats().contains(account + ":" + dialog);
     }
 
-    /** Отдаёт закрытые чаты аккаунта, к которым подходит введённый пароль. */
-    static void reveal(Context context, int account, Consumer<Set<Long>> then) {
-        prompt(context, "Пароль чата", password -> {
-            Set<Long> opened = new HashSet<>();
-            for (String key : chats()) {
-                String[] parts = key.split(":");
-                if (Integer.parseInt(parts[0]) == account && matches(key, password)) {
-                    opened.add(Long.parseLong(parts[1]));
-                }
-            }
-            if (opened.isEmpty()) toast("Неверный пароль");
-            else then.accept(opened);
-        });
-    }
-
     private static boolean hidden(String key) {
         // "hide" остался от прошлой версии, где настройка была общей
         return !store().getBoolean("show:" + key, !store().getBoolean("hide", true));
@@ -119,10 +103,26 @@ public final class ChatLock implements Feature {
             }
         }
         store().edit().putStringSet("muted", changed).apply();
+        redrawList();
     }
 
     private static SharedPreferences preview(String key) {
         return MessagesController.getNotificationsSettings(Integer.parseInt(key.split(":")[0]));
+    }
+
+    /** Ячейки списка: после изменения замка их надо построить заново. */
+    private static final Set<DialogCell> CELLS =
+            java.util.Collections.newSetFromMap(new WeakHashMap<>());
+
+    private static void redrawList() {
+        for (DialogCell cell : new java.util.ArrayList<>(CELLS)) {
+            try {
+                cell.buildLayout();
+                cell.invalidate();
+            } catch (Throwable t) {
+                Main.log("lock redraw", t);
+            }
+        }
     }
 
     private static Field dialogField(String name) throws NoSuchFieldException {
@@ -143,7 +143,8 @@ public final class ChatLock implements Feature {
                     @Override
                     public void afterHookedMethod(MethodHookParam param) {
                         try {
-                            Object cell = param.thisObject;
+                            DialogCell cell = (DialogCell) param.thisObject;
+                            CELLS.add(cell);
                             StaticLayout old = (StaticLayout) message.get(cell);
                             String key = account.getInt(cell) + ":" + dialog.getLong(cell);
                             if (old == null || !chats().contains(key) || !hidden(key)) return;
@@ -271,7 +272,6 @@ public final class ChatLock implements Feature {
                     @Override
                     public void afterHookedMethod(MethodHookParam param) {
                         unlocked.clear();
-                        stops++;
                     }
                 }));
         hooks.add(XposedBridge.hookMethod(LaunchActivity.class.getDeclaredMethod(

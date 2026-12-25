@@ -26,7 +26,6 @@ import org.telegram.messenger.BaseController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
-import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_update;
@@ -36,14 +35,11 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.ChatActivity;
-import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Components.AlertsCreator;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -342,37 +338,6 @@ public final class Keeper implements Feature {
                 .show();
     }
 
-    private void openAll() {
-        int account = UserConfig.selectedAccount;
-        Map<Long, List<String>> dialogs = new HashMap<>();
-        for (String key : deleted) {
-            String[] parts = key.split(":");
-            if (Integer.parseInt(parts[0]) != account) continue;
-            dialogs.computeIfAbsent(Long.parseLong(parts[1]), id -> new ArrayList<>()).add(parts[2]);
-        }
-        MessagesStorage storage = MessagesStorage.getInstance(account);
-        storage.getStorageQueue().postRunnable(() -> {
-            List<DeletedScreen.Item> items = new ArrayList<>();
-            for (Map.Entry<Long, List<String>> entry : dialogs.entrySet()) {
-                String where = "uid = " + entry.getKey() + " AND mid IN("
-                        + android.text.TextUtils.join(",", entry.getValue()) + ")";
-                read(storage, where, (dialog, message) -> items.add(new DeletedScreen.Item(dialog, message)));
-            }
-            items.sort((a, b) -> Integer.compare(a.message.date, b.message.date));
-            // Только последние 300, чтобы экран открывался быстро
-            List<DeletedScreen.Item> recent = new ArrayList<>(
-                    items.subList(Math.max(0, items.size() - 300), items.size()));
-            AndroidUtilities.runOnUIThread(() -> {
-                try {
-                    BaseFragment last = LaunchActivity.getLastFragment();
-                    if (last != null) last.presentFragment(new DeletedScreen(account, recent));
-                } catch (Throwable t) {
-                    Main.log("deleted screen", t);
-                }
-            });
-        });
-    }
-
     private interface Row {
         void accept(long dialog, TLRPC.Message message);
     }
@@ -473,7 +438,6 @@ public final class Keeper implements Feature {
         ui.header("Вид удалённых сообщений");
         ui.slider("Пометка", STYLE, new int[]{0, 1, 2, 3}, v -> MARKS[v]);
         ui.slider("Видимость", ALPHA, new int[]{30, 40, 50, 60, 70, 80, 90, 100}, v -> v + "%");
-        ui.row("Все удалённые", "", this::openAll);
         ui.row("Перехватчики", installed + " из " + expected, ui::refresh);
     }
 
