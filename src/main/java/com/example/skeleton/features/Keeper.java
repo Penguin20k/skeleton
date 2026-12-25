@@ -9,7 +9,6 @@ import android.database.sqlite.SQLiteOpenHelper;
 import android.text.SpannableStringBuilder;
 import android.util.SparseArray;
 import android.view.View;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 
 import com.example.skeleton.Feature;
@@ -27,6 +26,7 @@ import org.telegram.messenger.BaseController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
+import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_update;
@@ -34,12 +34,16 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
+import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Components.AlertsCreator;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -61,7 +65,7 @@ public final class Keeper implements Feature {
     /** Пока идёт такое удаление, оно не считается своим и сообщение остаётся. */
     private boolean preserving;
     /** Галочка в открытом окне удаления. */
-    private CheckBox keepBox;
+    private CheckBoxCell keepBox;
 
     private final Set<String> deleted = ConcurrentHashMap.newKeySet();
     /** Удалённое самим пользователем с этого телефона удаляется как обычно. */
@@ -308,13 +312,12 @@ public final class Keeper implements Feature {
             Main.log("keep box", new IllegalStateException("нет scrollContainer"));
             return;
         }
-        CheckBox box = new CheckBox(column.getContext());
-        box.setText("Сохранить у себя");
-        box.setTextSize(16);
-        box.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.leftMargin = params.rightMargin = AndroidUtilities.dp(20);
-        column.addView(box, params);
+        CheckBoxCell box = new CheckBoxCell(column.getContext(), 1, null);
+        box.setBackground(Theme.getSelectorDrawable(false));
+        box.setText("Сохранить у себя", "", false, false);
+        box.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
+        box.setOnClickListener(v -> box.setChecked(!box.isChecked(), true));
+        column.addView(box, new LinearLayout.LayoutParams(-1, AndroidUtilities.dp(48)));
         keepBox = box;
     }
 
@@ -337,6 +340,33 @@ public final class Keeper implements Feature {
                 .setNegativeButton("Отмена", (window, which) -> {
                 })
                 .show();
+    }
+
+    private void openAll() {
+        int account = UserConfig.selectedAccount;
+        Map<Long, List<String>> dialogs = new HashMap<>();
+        for (String key : deleted) {
+            String[] parts = key.split(":");
+            if (Integer.parseInt(parts[0]) != account) continue;
+            dialogs.computeIfAbsent(Long.parseLong(parts[1]), id -> new ArrayList<>()).add(parts[2]);
+        }
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        storage.getStorageQueue().postRunnable(() -> {
+            List<DeletedScreen.Item> items = new ArrayList<>();
+            for (Map.Entry<Long, List<String>> entry : dialogs.entrySet()) {
+                String where = "uid = " + entry.getKey() + " AND mid IN("
+                        + android.text.TextUtils.join(",", entry.getValue()) + ")";
+                read(storage, where, (dialog, message) -> items.add(new DeletedScreen.Item(dialog, message)));
+            }
+            items.sort((a, b) -> Integer.compare(a.message.date, b.message.date));
+            // Только последние 300, чтобы экран открывался быстро
+            List<DeletedScreen.Item> recent = new ArrayList<>(
+                    items.subList(Math.max(0, items.size() - 300), items.size()));
+            AndroidUtilities.runOnUIThread(() -> {
+                BaseFragment last = LaunchActivity.getLastFragment();
+                if (last != null) last.presentFragment(new DeletedScreen(account, recent));
+            });
+        });
     }
 
     private interface Row {
@@ -439,6 +469,7 @@ public final class Keeper implements Feature {
         ui.header("Вид удалённых сообщений");
         ui.slider("Пометка", STYLE, new int[]{0, 1, 2, 3}, v -> MARKS[v]);
         ui.slider("Видимость", ALPHA, new int[]{30, 40, 50, 60, 70, 80, 90, 100}, v -> v + "%");
+        ui.row("Все удалённые", "", this::openAll);
         ui.row("Перехватчики", installed + " из " + expected, ui::refresh);
     }
 

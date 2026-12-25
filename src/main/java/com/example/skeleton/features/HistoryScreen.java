@@ -81,7 +81,7 @@ public final class HistoryScreen extends BaseFragment {
     }
 
     /** Обои на весь экран с обрезкой по центру. */
-    private static final class Wallpaper extends FrameLayout {
+    static final class Wallpaper extends FrameLayout {
         private final Drawable image = Theme.getCachedWallpaper();
 
         Wallpaper(Context context) {
